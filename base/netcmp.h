@@ -5,6 +5,7 @@ extern struct NodeClass *NodeClasses;
 
 extern struct nlist *Circuit1;
 extern struct nlist *Circuit2;
+extern int PositionalPins;
 
 extern int ExhaustiveSubdivision;
 extern int ExactTopology;

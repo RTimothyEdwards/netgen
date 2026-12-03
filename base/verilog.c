@@ -2069,7 +2069,9 @@ end_module:
           * read.
           */
          Circuit2 = tpsave;
+         PositionalPins = TRUE;
          MatchPins(tpplace, tpsave, 0);
+         PositionalPins = FALSE;
          savename = strsave(tpsave->name);
          /* Now the original verilog black-box cell can be removed */
          FreePorts(savename);
@@ -3068,7 +3070,7 @@ nextinst:
 	 Fprintf(stdout, "Creating placeholder cell definition for "
 			"module %s.\n", modulename);
 	 CellDef(modulename, filenum);
-	 CurrentCell->flags |= CELL_PLACEHOLDER;
+	 CurrentCell->flags |= (CELL_PLACEHOLDER | CELL_VERILOG);
          for (scan = head; scan != NULL; scan = scan->next) {
 	    // Check if net name is a wire bus or portion of a bus
 	    if (GetBus(scan->net, &wb) == 0) {

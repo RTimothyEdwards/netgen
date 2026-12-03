@@ -29,6 +29,11 @@
 #define PROXY (0)		/* Used in model.port record of ports */
 
 #define NO_CONNECT	1	/* Use in object list to flag an isolated net */
+#define PIN_POSITIONAL	2	/* Use in object list (first pin of an instance) to */
+			/* flag an instance whose pins were connected in	  */
+			/* order (SPICE) to a cell whose pin order was not  */
+			/* known (a placeholder made from a verilog	  */
+			/* instance, which names its pins)		  */
 
 /* Lists of device properties.  Order is defined at the time of	*/
 /* the cell definition; values are sorted at the time instances	*/
