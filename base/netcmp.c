@@ -158,6 +158,12 @@ static struct NodeList *NodeListFreeList = NULL;
 struct nlist *Circuit1;
 struct nlist *Circuit2;
 
+/* Set while a placeholder cell is being replaced by its definition	*/
+/* (see ReadSpiceFile and ReadVerilogFile), so that reorderpins()	*/
+/* leaves in place the nets of instances that were connected in	*/
+/* order to the placeholder (flagged PIN_POSITIONAL).			*/
+int PositionalPins = FALSE;
+
 /* global variables to handle the output line width */
 int left_col_end = 43;
 int right_col_end = 87;
@@ -7411,7 +7417,7 @@ int reorderpins(struct hashlist *p, int file)
     struct nlist *ptr;
     struct nlist *tc2 = Circuit2;
     struct objlist *ob, *ob2, *firstpin, *oblast, *newob;
-    int i, numports, *nodes, unordered;
+    int i, numports, *nodes, unordered, positional;
     char **names;
 
     ptr = (struct nlist *)(p->ptr);
@@ -7451,6 +7457,8 @@ int reorderpins(struct hashlist *p, int file)
 		   Fprintf(stdout, "Reordering pins on instance %s\n", sptr);
 
 		firstpin = ob;
+		positional = (PositionalPins && (firstpin->flags & PIN_POSITIONAL)) ?
+			TRUE : FALSE;
 		ob2 = tc2->cell;
 		for (i = 0; i < numports; i++) {
 		    if (ob2->model.port >= numports) {
@@ -7458,7 +7466,11 @@ int reorderpins(struct hashlist *p, int file)
 				"of ports %d\n", ob2->model.port + 1, numports);
 		    }
 		    else {
-		        nodes[ob2->model.port] = ob->node;
+			/* An instance that was connected in order to the	*/
+			/* placeholder keeps its nets in order, which is	*/
+			/* the order of the pins of the cell definition.	*/
+			/* Only the pin names are moved.			*/
+		        nodes[positional ? i : ob2->model.port] = ob->node;
 		        names[ob2->model.port] = ob->name;
 		    }
 
@@ -7523,6 +7535,7 @@ int reorderpins(struct hashlist *p, int file)
 		   names[i] = NULL;
 		   if (ob == NULL) break;	// Error message already output
 		}
+		if (positional) firstpin->flags &= ~PIN_POSITIONAL;
 	    }
 	    else
 		ob = ob->next;

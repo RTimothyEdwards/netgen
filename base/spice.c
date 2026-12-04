@@ -754,7 +754,9 @@ skip_ends:
 	  * read.
 	  */
 	 Circuit2 = tpsave;
+	 PositionalPins = TRUE;
 	 MatchPins(tpplace, tpsave, 0);
+	 PositionalPins = FALSE;
 	 savename = strsave(tpsave->name);
 	 /* Now the original verilog black-box cell can be removed */
 	 FreePorts(savename);
@@ -1712,6 +1714,7 @@ skip_ends:
     else if (toupper(nexttok[0]) == 'X') {	/* subcircuit instances */
       char instancename[MAX_STR_LEN], subcktname[MAX_STR_LEN];
       int itype, in_props;
+      int positional = 0;
 
       instancename[MAX_STR_LEN-1] = '\0';
       subcktname[MAX_STR_LEN-1] = '\0';
@@ -1889,14 +1892,13 @@ skip_ends:
 	 update = 1;
       }
       else if ((tp->flags & CELL_VERILOG) && (tp->flags & CELL_PLACEHOLDER)) {
-	 /* Flag this as an error.  To do:  Rearrange the verilog instance pins to	*/
-	 /* match the SPICE subcircuit pin order.					*/
-	 /* (Note that this is an instance of the cell.  A SPICE subcircuit	*/
-	 /* definition (.subckt) of a cell already defined as a verilog module	*/
-	 /* is handled where the subcircuit is defined.  An instance of a	*/
-	 /* verilog module in a SPICE netlist is not an error.)			*/
-	 Fprintf(stderr, "Error:  SPICE subcircuit %s should be read before verilog "
-			"module using it, or pins may not match!\n", subcktname);
+	 /* The cell is a placeholder made from a verilog instance, which	*/
+	 /* named the pins but did not give their order.  This instance	*/
+	 /* connects its nets in order, which is the order of the pins in	*/
+	 /* the cell definition, not of the placeholder.  Flag the		*/
+	 /* instance, so that when the definition is read, its nets are	*/
+	 /* kept in order (see reorderpins() in netcmp.c).			*/
+	 positional = 1;
       }
 
       /* nexttok is now NULL, scan->name points to class */
@@ -1914,6 +1916,7 @@ skip_ends:
       
       obptr = LookupInstance(instancename, CurrentCell);
       if (obptr != NULL) {
+	 if (positional) obptr->flags |= PIN_POSITIONAL;
          scan = head;
 	 if (scan != NULL)
          do {
