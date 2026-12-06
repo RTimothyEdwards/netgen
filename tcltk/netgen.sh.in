@@ -19,6 +19,28 @@
 
 tcl_dir_resolved=TCL_DIR
 py_dir_resolved=PY_DIR
+
+# If this script was installed with a different prefix than the one used at
+# compile time (or is run from a different POSIX layer, e.g. Cygwin vs.
+# MSYS2), prefer the run-time files that live next to it:
+#    <prefix>/bin/netgen  ->  <prefix>/lib/netgen/{tcl,python}
+self=$0
+case $self in
+   */*) ;;
+   *)   self=$(command -v -- "$self" 2>/dev/null) || self=$0 ;;
+esac
+case $self in
+   */*)
+      bindir=$(cd "$(dirname "$self")" 2>/dev/null && pwd)
+      if [ -f "$bindir/../lib/netgen/tcl/netgen.tcl" ]; then
+         tcl_dir_resolved="$bindir/../lib/netgen/tcl"
+      fi
+      if [ -d "$bindir/../lib/netgen/python" ]; then
+         py_dir_resolved="$bindir/../lib/netgen/python"
+      fi
+      ;;
+esac
+
 if [ -n "$CAD_ROOT" ]; then
    if [ -f "$CAD_ROOT/netgen/tcl/netgen.tcl" ]; then
       tcl_dir_resolved="$CAD_ROOT/netgen/tcl"
@@ -27,10 +49,23 @@ if [ -n "$CAD_ROOT" ]; then
       py_dir_resolved="$CAD_ROOT/netgen/python"
    fi
 fi
+# Native (Windows) Tcl/Tk does not understand POSIX-only paths such as
+# /usr/local; convert them to the native form (C:/...) so that Tcl can
+# open them.  cygpath exists in both Cygwin and MSYS2.
+if command -v cygpath >/dev/null 2>&1; then
+   tcl_dir_resolved=$(cygpath -m "$tcl_dir_resolved")
+   py_dir_resolved=$(cygpath -m "$py_dir_resolved")
+fi
+NETGEN_TCLDIR=$tcl_dir_resolved
+export NETGEN_TCLDIR
+
 TKCON=true
 BATCH=
 GUI=
 NETGEN_WISH=${NETGEN_WISH:-WISH_EXE}
+# Fall back to whatever "wish" is on the PATH if the compiled-in one is not
+# usable in this environment.
+[ -x "$NETGEN_WISH" ] || NETGEN_WISH=wish
 export NETGEN_WISH
 
 # Hacks for Cygwin

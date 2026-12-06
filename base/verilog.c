@@ -45,8 +45,10 @@ the Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA. */
 #include <ctype.h>   /* for isalnum() */
 #include <limits.h>  /* for ULLONG_MAX */
 #ifndef IBMPC
+#ifndef _WIN32
 #include <sys/types.h>	/* for getpwnam() tilde expansion */
 #include <pwd.h>
+#endif
 #endif
 
 #ifdef TCL_NETGEN
@@ -573,6 +575,14 @@ static int ModuleHasParams()
 static char *SetVerilogSource(char *path)
 {
     char *prev = verilogsource;
+#ifdef _WIN32
+    char full[1024];
+
+    if (_fullpath(full, path, sizeof(full)) != NULL)
+	verilogsource = strsave(full);
+    else
+	verilogsource = strsave(path);
+#else
     char *full;
 
     full = realpath(path, NULL);
@@ -582,6 +592,7 @@ static char *SetVerilogSource(char *path)
     }
     else
 	verilogsource = strsave(path);
+#endif
     return prev;
 }
 
@@ -2110,6 +2121,7 @@ end_module:
 	 iname = (char *)MALLOC(strlen(userpath) + strlen(iptr));
 	 sprintf(iname, "%s%s", userpath, iptr + 1);
       }
+#ifndef _WIN32
       else if (*iptr == '~') {
 	 /* For ~<user>/<path>, substitute tilde from getpwnam() */
 	 struct passwd *passwd;
@@ -2134,6 +2146,7 @@ end_module:
 	    iname = STRDUP(iptr);
 	 }
       }
+#endif
 #endif
       else
 	 iname = STRDUP(iptr);

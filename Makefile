@@ -80,6 +80,19 @@ install-tcl-real: install-tcl-dirs
 	for dir in ${INSTALL_CAD_DIRS} ${PROGRAMS}; do \
 		(cd $$dir && ${MAKE} install-tcl) || exit 1; done
 
+# Remove everything that "make install" / "make install-tcl" copied out of
+# this source tree.  Only files below $(DESTDIR)${INSTALL_*} are touched;
+# the build products in the tree are handled by "make clean".
+UNINSTALL_DIRS = $(DESTDIR)${INSTALL_PYDIR} $(DESTDIR)${INSTALL_TCLDIR} \
+		 $(DESTDIR)${INSTALL_DOCDIR} $(DESTDIR)${INSTALL_LIBDIR}/netgen
+
+uninstall:
+	@echo --- removing installed netgen files
+	for dir in ${PROGRAMS} ${INSTALL_CAD_DIRS}; do \
+		(cd $$dir && ${MAKE} uninstall) || exit 1; done
+	@for d in ${UNINSTALL_DIRS}; do rmdir "$$d" 2>/dev/null; done; \
+	 for d in ${UNINSTALL_DIRS}; do rmdir "$$d" 2>/dev/null; done; true
+
 clean:
 	for dir in ${MODULES} ${PROGRAMS} ${UNUSED_MODULES}; do \
 		(cd $$dir && ${MAKE} clean); done

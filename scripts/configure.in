@@ -21,6 +21,16 @@ INSTALL_TARGET="install-netgen"
 
 dnl Checks for programs.
 AC_PROG_CC
+
+dnl netgen still uses K&R-style declarations, which ISO C23 (the default
+dnl for GCC 15 and later) rejects:  "int f()" now means "int f(void)".
+if test "$GCC" = "yes" ; then
+  case "$CFLAGS" in
+    *-std=*) ;;
+    *) CFLAGS="$CFLAGS -std=gnu17" ;;
+  esac
+fi
+
 AC_PROG_CPP
 AC_ISC_POSIX
 AC_PROG_INSTALL
@@ -341,8 +351,11 @@ if test $usingTcl ; then
     #  1. Search previously named locations.
 
     for dir in \
+     $prefix \
      $ac_default_prefix \
-     $exec_prefix
+     $exec_prefix \
+     $MINGW_PREFIX \
+     $MSYSTEM_PREFIX
     do
       if test -r "$dir/tclConfig.sh" ; then
         tcl_config_sh="$dir/tclConfig.sh"
@@ -432,8 +445,11 @@ if test $usingTk ; then
     #  1. Search previously named locations.
     #
     for dir in \
+     $prefix \
      $ac_default_prefix \
-     $exec_prefix
+     $exec_prefix \
+     $MINGW_PREFIX \
+     $MSYSTEM_PREFIX
     do
       if test -r "$dir/tkConfig.sh" ; then
         tk_config_sh="$dir/tkConfig.sh"
@@ -1030,10 +1046,10 @@ if test $usingTcl ; then
       CFLAGS="${CFLAGS} ${X_CFLAGS} -I/sw/include -fno-common"
       ;;
 
-    *cygwin*)
+    *cygwin*|*mingw*)
       SHDLIB_EXT=".dll"
       AC_DEFINE(USE_DL_IMPORT)
-      LDDL_FLAGS='-shared -Wl,--enable-auto-image-base'
+      LDDL_FLAGS='-shared -Wl,--enable-auto-image-base -Wl,--export-all-symbols'
       if test "x${loader_run_path}" != "x" ; then
         LD_RUN_PATH="${LD_RUN_PATH} -Wl,-rpath,${loader_run_path}"
       fi
@@ -1243,7 +1259,14 @@ if test $usingTcl ; then
     esac
   fi
   if test "$with_gnu_ld" = "yes" ; then
-    LDDL_FLAGS="${LDDL_FLAGS} -Wl,--version-script=\${NETGENDIR}/netgen/symbol.map"
+    case $target in
+      *cygwin*|*mingw*)
+        # PE linkers do not support version scripts
+        ;;
+      *)
+        LDDL_FLAGS="${LDDL_FLAGS} -Wl,--version-script=\${NETGENDIR}/netgen/symbol.map"
+        ;;
+    esac
   fi
 
   AC_SUBST(SHDLIB_EXT)

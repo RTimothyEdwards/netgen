@@ -22,7 +22,7 @@ $(DESTDIR)${INSTALL_PYDIR}/helpwindow.py:
 	${RM} $@
 	${CP} helpwindow.py $@
 
-lvs_manager.py: lvs_manager.py.in
+lvs_manager.py: lvs_manager.py.in ${NETGENDIR}/defs.mak
 	sed -e '/SUBST_SCRIPT_DIR/s#SUBST_SCRIPT_DIR#$(SCRIPTINSTALL)#' \
 		lvs_manager.py.in > lvs_manager.py
 
@@ -53,5 +53,15 @@ install-tcl: $(DESTDIR)${INSTALL_PYDIR} $(DESTDIR)${INSTALL_PYDIR}/consoletext.p
 	$(DESTDIR)${INSTALL_PYDIR}/helpwindow.py $(DESTDIR)${INSTALL_PYDIR}/lvs_manager.py \
 	$(DESTDIR)${INSTALL_PYDIR}/treeviewsplit.py $(DESTDIR)${INSTALL_PYDIR}/tksimpledialog.py \
 	$(DESTDIR)${INSTALL_PYDIR}/tooltip.py $(DESTDIR)${INSTALL_PYDIR}/lvs_help.txt
+
+uninstall:
+	@echo --- removing python files from $(DESTDIR)${INSTALL_PYDIR}
+	${RM} $(DESTDIR)${INSTALL_PYDIR}/consoletext.py \
+	      $(DESTDIR)${INSTALL_PYDIR}/helpwindow.py \
+	      $(DESTDIR)${INSTALL_PYDIR}/lvs_manager.py \
+	      $(DESTDIR)${INSTALL_PYDIR}/treeviewsplit.py \
+	      $(DESTDIR)${INSTALL_PYDIR}/tksimpledialog.py \
+	      $(DESTDIR)${INSTALL_PYDIR}/tooltip.py \
+	      $(DESTDIR)${INSTALL_PYDIR}/lvs_help.txt
 
 include ${NETGENDIR}/rules.mak

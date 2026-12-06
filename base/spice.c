@@ -31,8 +31,10 @@ the Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA. */
 #include <stdlib.h>  /* for calloc(), free(), getenv() */
 #include <ctype.h>  /* for toupper(), isascii() */
 #ifndef IBMPC
+#ifndef _WIN32
 #include <sys/types.h>	/* for getpwnam() tilde expansion */
 #include <pwd.h>
+#endif
 #endif
 
 #ifdef TCL_NETGEN
@@ -881,6 +883,7 @@ skip_ends:
 	 iname = (char *)MALLOC(strlen(userpath) + strlen(iptr));
 	 sprintf(iname, "%s%s", userpath, iptr + 1);
       }
+#ifndef _WIN32
       else if (*iptr == '~') {
 	 /* For ~<user>/<path>, substitute tilde from getpwnam() */
 	 struct passwd *passwd;
@@ -905,6 +908,7 @@ skip_ends:
 	    iname = STRDUP(iptr);
 	 }
       }
+#endif
 #endif
       else
 	 iname = STRDUP(iptr);

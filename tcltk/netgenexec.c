@@ -66,8 +66,28 @@ netgen_AppInit(Tcl_Interp *interp)
     /* netgen's startup script.					*/
 
     char pathbuf[1024];
+    char tclpathbuf[1024];
     const char *cadroot = getenv("CAD_ROOT");
+    const char *tcldir = getenv("NETGEN_TCLDIR");
     const char *rcFileName = TCL_DIR "/netgen.tcl";
+
+    /* The wrapper script passes the directory it resolved at run time,
+       which may differ from the compile-time TCL_DIR (different prefix,
+       Cygwin vs. MSYS2, relocated install, ...). */
+
+    if (tcldir != NULL) {
+        size_t printed = snprintf(tclpathbuf, sizeof tclpathbuf,
+                                  "%s/netgen.tcl", tcldir);
+        if (printed > (sizeof tclpathbuf) - 1) {
+            return TCL_ERROR;
+        }
+        FILE *f = fopen(tclpathbuf, "r");
+        if (f != NULL) {
+            fclose(f);
+            rcFileName = tclpathbuf;
+        }
+    }
+
     if (cadroot != NULL) {
         Tcl_SetVar(interp, "CAD_ROOT", cadroot, TCL_GLOBAL_ONLY);
         size_t printed = snprintf(pathbuf, sizeof pathbuf, "%s/netgen/tcl/netgen.tcl", cadroot);

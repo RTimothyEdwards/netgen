@@ -133,6 +133,79 @@ make
 make install
 ```
 
+**4) Build netgen on Windows (MSYS2 UCRT64 or Cygwin)**
+
+Both MSYS2 (UCRT64 environment) and Cygwin64 can build netgen out of the
+box.  MSYS2 is the more convenient one, because its Tcl/Tk is a native
+Windows GUI, while Cygwin's Tk is X11-based.
+
+For MSYS2, install the toolchain and the Tcl/Tk development files first:
+
+```bash
+pacman -S mingw-w64-ucrt-x86_64-gcc make \
+          mingw-w64-ucrt-x86_64-tcl mingw-w64-ucrt-x86_64-tk
+```
+
+Then, from an "MSYS2 UCRT64" shell (not the plain MSYS shell).  The prefix
+has to be given explicitly here, otherwise MSYS2 installs under /ucrt64 and
+the compiled-in paths cannot be used from Cygwin.
+
+```bash
+./configure --prefix=/usr/local
+make
+make install
+```
+
+For Cygwin64, install gcc-core, make, tcl and tk with the Cygwin setup
+program, then run ./configure, make and make install from the Cygwin shell.
+No prefix is needed there, because /usr/local is the default.
+
+Notes:
+
+* A Cygwin build produces Cygwin executables (they depend on cygwin1.dll),
+  so it cannot be used from an MSYS2 UCRT64 shell.  The other direction
+  does work: the MSYS2 build is native Windows code and can also be started
+  from Cygwin, since the wrapper converts its paths with cygpath; Cygwin's
+  Tk then needs an X server.  In either case, run configure, make and
+  make install in one and the same environment.
+
+* MSYS2 loads /etc/config.site, which sets the default prefix to /ucrt64
+  rather than /usr/local.  Pass --prefix=/usr/local when the build should
+  also be usable from Cygwin: the compiled-in paths then point at
+  /usr/local/{bin,lib/netgen}, which exists in both environments, while
+  /ucrt64 only exists under MSYS2.  Any other prefix works too, but the
+  result is then tied to that one location:
+
+  ```bash
+  ./configure --prefix="$HOME/eda/netgen"
+  ```
+
+* configure searches for tclConfig.sh in $prefix, $MINGW_PREFIX and
+  $MSYSTEM_PREFIX in addition to the usual UNIX locations.  If Tcl/Tk live
+  somewhere unusual, use --with-tcl=DIR and --with-tk=DIR.
+
+* When Tcl/Tk is found, the build produces tclnetgen.dll and netgenexec.exe
+  instead of a standalone netgen.exe, and the installed command is a shell
+  script ($prefix/bin/netgen).  That script locates the run-time files
+  relative to itself and converts them to native form with cygpath.
+
+* GCC 15 and later default to ISO C23, which rejects the K&R-style
+  declarations still used in parts of the source.  configure adds
+  -std=gnu17 automatically unless CFLAGS already contains a -std option.
+
+UNINSTALLING NETGEN:
+--------------------
+"make uninstall" removes the files that "make install" copied, honoring the
+same prefix and DESTDIR:
+
+```bash
+make uninstall
+make uninstall DESTDIR=/tmp/stage
+```
+
+Files are removed by name, so an uninstall cannot tell them apart from
+files of the same name installed by a package manager (pacman, apt-cyg,
+...).  Check before removing a shared directory such as /usr/local.
 
 IN CASE OF FAILURE
 -------------------

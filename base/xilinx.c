@@ -171,7 +171,7 @@ int xilinxCell(char *cell)
 	struct objlist *xilinx_gate();
 	char *pname,dir;
 	int pin;
-	long t;
+	time_t t;
 
 	flattenCell(cell, -1);
 	nl = LookupCell(cell);
@@ -255,7 +255,7 @@ struct objlist *xilinx_gate(ob,nl)
 void xilinx_sym(struct nlist *nl, struct objlist *gob)
 {
 	struct objlist *ob;
-	char *cp,*rindex();
+	char *cp;
 	int pin;
 	struct objlist *xx;
 	char *inv,dir,*net;
@@ -271,7 +271,7 @@ void xilinx_sym(struct nlist *nl, struct objlist *gob)
 		if(ob->type <= pin)
 			break;
 		pin = ob->type;
-		cp  = rindex(ob->name,'/');
+		cp  = strrchr(ob->name,'/');
 		cp++;
 
 		switch(*cp){
@@ -334,7 +334,7 @@ void xilinx_sym(struct nlist *nl, struct objlist *gob)
 			break;
 		pin = ob->type;
 		net = NodeAlias(nl,ob);
-		cp  = rindex(ob->name,'/');
+		cp  = strrchr(ob->name,'/');
 		xx = LookupObject(net,nl);
 		if(xx){
 			cp++;

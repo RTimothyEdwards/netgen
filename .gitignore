@@ -12,6 +12,8 @@ scripts/*.cache
 python/lvs_manager.py
 *.o
 *.so
+*.exe
+*.dll
 *~
 *.log
 UPDATE_ME

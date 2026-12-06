@@ -4553,7 +4553,7 @@ char *tcl_calloc(size_t asize, size_t nbytes)
 {
    size_t tsize = asize * nbytes;
    char *cp = Tcl_Alloc((int)tsize);
-   bzero((void *)cp, tsize);
+   memset((void *)cp, 0, tsize);
    return cp;
 }
 

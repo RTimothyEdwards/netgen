@@ -23,7 +23,7 @@ tclnetgen${SHDLIB_EXT}: ${EXTRA_LIBS}
 	${RM} tclnetgen${SHDLIB_EXT}
 	${CC} ${CFLAGS} ${CPPFLAGS} -o $@ ${LDDL_FLAGS} \
 		${LD_RUN_PATH} ${EXTRA_LIBS} ${LD_EXTRA_LIBS} \
-		-lc ${LIBS} ${LIB_SPECS} ${LDFLAGS}
+		${LIBS} ${LIB_SPECS} ${LDFLAGS}
 
 $(DESTDIR)${INSTALL_BINDIR}/netgen:
 	${RM} $@
@@ -64,6 +64,20 @@ ntk2xnf: ntk2xnf.c
 install: $(DESTDIR)${INSTALL_BINDIR}/netgen $(DESTDIR)${INSTALL_BINDIR}/netcomp \
 		$(DESTDIR)${INSTALL_BINDIR}/inetcomp $(DESTDIR)${INSTALL_BINDIR}/ntk2adl \
 		$(DESTDIR)${INSTALL_BINDIR}/ntk2xnf
+
+uninstall:
+	@echo --- removing executables from $(DESTDIR)${INSTALL_BINDIR}
+	${RM} $(DESTDIR)${INSTALL_BINDIR}/netgen \
+	      $(DESTDIR)${INSTALL_BINDIR}/netgen${EXEEXT} \
+	      $(DESTDIR)${INSTALL_BINDIR}/netcomp \
+	      $(DESTDIR)${INSTALL_BINDIR}/netcomp${EXEEXT} \
+	      $(DESTDIR)${INSTALL_BINDIR}/inetcomp \
+	      $(DESTDIR)${INSTALL_BINDIR}/inetcomp${EXEEXT} \
+	      $(DESTDIR)${INSTALL_BINDIR}/ntk2adl \
+	      $(DESTDIR)${INSTALL_BINDIR}/ntk2adl${EXEEXT} \
+	      $(DESTDIR)${INSTALL_BINDIR}/ntk2xnf \
+	      $(DESTDIR)${INSTALL_BINDIR}/ntk2xnf${EXEEXT}
+	${RM} $(DESTDIR)${INSTALL_TCLDIR}/tclnetgen${SHDLIB_EXT}
 
 install-tcl: $(DESTDIR)${INSTALL_TCLDIR} $(DESTDIR)${INSTALL_TCLDIR}/tclnetgen${SHDLIB_EXT}
 
