@@ -12,6 +12,10 @@ install-tcl: ${DOCDIRS} ${DOCFILES}
 
 install: ${DOCDIRS} ${DOCFILES}
 
+uninstall:
+	@echo --- removing documentation from $(DESTDIR)${INSTALL_DOCDIR}
+	${RM} ${DOCFILES} $(DESTDIR)${INSTALL_MANDIR}/man1/netgen.1
+
 ${MANDIRS}: make-man-dirs
 
 ${DOCDIRS}: make-doc-dirs

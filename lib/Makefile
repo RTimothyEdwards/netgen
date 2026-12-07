@@ -11,6 +11,10 @@ install-tcl: ${LIB_INST_FILES}
 
 install: ${LIB_INST_FILES}
 
+uninstall:
+	@echo --- removing run-time files from $(DESTDIR)${INSTALL_LIBDIR}/netgen
+	${RM} ${LIB_INST_FILES}
+
 $(DESTDIR)${INSTALL_LIBDIR}/netgen/%: %
 	../scripts/mkdirs $(DESTDIR)${INSTALL_LIBDIR}/netgen
 	${RM} $(DESTDIR)${INSTALL_LIBDIR}/netgen/$*
