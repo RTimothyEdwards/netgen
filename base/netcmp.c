@@ -4291,47 +4291,62 @@ typedef struct _propsort {
     struct objlist *ob;
 } propsort;
 
-/*--------------------------------------------------------------*/
-/* Property sorting routine used by qsort().  Sorts on "value"	*/
-/* unless the "value" for the two entries differs by less than	*/
-/* "slop", in which case the entries are sorted on "avalue".	*/
-/*--------------------------------------------------------------*/
+/* Keep tolerance out of the qsort comparators.  "Within tolerance"
+ * is not transitive, and qsort requires a consistent ordering.
+ */
 
-static int compsort(const void *p1, const void *p2)
+static int prop_value_cmp(double a, double b)
 {
-    propsort *s1, *s2;
-    double smax;
-
-    s1 = (propsort *)p1;
-    s2 = (propsort *)p2;
-
-    smax = fmax(s1->slop, s2->slop);
-    if (fabs(s1->value - s2->value) <= smax)
-       return (s1->avalue > s2->avalue) ? 1 : 0;
-    else
-       return (s1->value > s2->value) ? 1 : 0;
+    if (isnan(a)) return isnan(b) ? 0 : 1;
+    if (isnan(b)) return -1;
+    return (a > b) - (a < b);
 }
 
-/*--------------------------------------------------------------*/
-/* compdsort() is like compsort() but uses the definition for	*/
-/* "slop" used for type double instead of type integer.		*/
-/*--------------------------------------------------------------*/
-
-static int compdsort(const void *p1, const void *p2)
+static int compare_primary(const void *p1, const void *p2)
 {
-    propsort *s1, *s2;
-    double smax, ddiff;
+    const propsort *s1 = p1, *s2 = p2;
+    int cmp = prop_value_cmp(s1->value, s2->value);
 
-    s1 = (propsort *)p1;
-    s2 = (propsort *)p2;
+    return cmp ? cmp : s1->idx - s2->idx;
+}
 
-    smax = fmax(s1->slop, s2->slop);
-    ddiff = fabs(s1->value - s2->value) /
-		fabs(s1->value + s2->value);
-    if (ddiff <= smax)
-       return (s1->avalue > s2->avalue) ? 1 : 0;
-    else
-       return (s1->value > s2->value) ? 1 : 0;
+static int compare_secondary(const void *p1, const void *p2)
+{
+    const propsort *s1 = p1, *s2 = p2;
+    int cmp = prop_value_cmp(s1->avalue, s2->avalue);
+
+    return cmp ? cmp : compare_primary(p1, p2);
+}
+
+/* Sort by primary value, then by secondary value within each tolerance
+ * group.  Compare to the first (smallest) primary value in the group
+ * so a chain of near neighbors cannot extend it beyond the tolerance.
+ * For doubles, use the same relative difference as the property check.
+ */
+static void sort_properties(propsort *list, int count, int relative)
+{
+    int first, end;
+
+    qsort(list, count, sizeof(*list), compare_primary);
+    for (first = 0; first < count; first = end) {
+        double a = list[first].value;
+
+        for (end = first + 1; end < count; end++) {
+            double b = list[end].value;
+            double slop = fmax(list[first].slop, list[end].slop);
+            double diff;
+
+            if (a == b) continue;
+            diff = fabs(a - b);
+            if (relative) {
+                if (a + b == 0.0) break;
+                diff = 2 * diff / fabs(a + b);
+            }
+            if (!(diff <= slop)) break;
+        }
+        if (end - first > 1)
+            qsort(list + first, end - first, sizeof(*list), compare_secondary);
+    }
 }
 
 /*--------------------------------------------------------------*/
@@ -4351,8 +4366,8 @@ void series_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
    struct valuelist *vl, *sl;
    int i, p, sval, merge_type;
    // double cval, slop;
-   int (*sortfunc)() = compsort;
-   int has_crit, is_float;
+   int is_float = FALSE;
+   int has_crit;
    char ca, co;
    double tval, tslop;
    double aval, pval, oval, aslop, pslop;
@@ -4372,7 +4387,6 @@ void series_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
    for (i = 0; i < run; i++) {
       has_crit = FALSE;
       merge_type = MERGE_NONE;
-      is_float = FALSE;
       ca = co = (char)0;
 
       for (p = 0;; p++) {
@@ -4405,7 +4419,6 @@ void series_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
 	 else {
 	    tval = vl->value.dval;
 	    tslop = kl->slop.dval;
-	    sortfunc = compdsort;
 	    is_float = TRUE;
 	 }
 
@@ -4461,7 +4474,7 @@ void series_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
 
    obn = obp;	/* Link from last property */
 
-   qsort(&proplist[0], run, sizeof(propsort), sortfunc);
+   sort_properties(proplist, run, is_float);
 
    // Re-sort list
    obp = ob1;
@@ -4551,7 +4564,7 @@ void parallel_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
    propsort *proplist;
    struct property *kl;
    struct valuelist *vl;
-   int (*sortfunc)() = compsort;
+   int is_float = FALSE;
    int i, p, mval, merge_type;
    int has_crit;
    char ca, co;
@@ -4612,7 +4625,7 @@ void parallel_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
 	 else {
 	    tval = vl->value.dval;
 	    tslop = kl->slop.dval;
-	    sortfunc = compdsort;
+	    is_float = TRUE;
 	 }
 
 	 if (kl->merge & MERGE_P_CRIT) {
@@ -4667,7 +4680,7 @@ void parallel_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
 
    obn = obp;	/* Link from last property */
 
-   qsort(&proplist[0], run, sizeof(propsort), sortfunc);
+   sort_properties(proplist, run, is_float);
 
    // Re-sort list
    obp = ob1;
@@ -4681,6 +4694,25 @@ void parallel_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
    FREE(proplist);
 }
 
+/* Only the members of a simple parallel (DDD) or series (D+D+D)
+ * run are interchangeable.  Leave mixed networks to normal reduction.
+ */
+static int simple_run(const char *s)
+{
+    int series;
+
+    if (*s++ != 'D') return FALSE;
+    series = (*s == '+');
+    while (*s) {
+        if (series && *s++ != '+') return FALSE;
+        if (*s++ != 'D') return FALSE;
+    }
+    return TRUE;
+}
+
+static int match_run(struct objlist *, struct nlist *, struct Element *,
+        struct objlist *, struct nlist *, struct Element *, int);
+
 /*--------------------------------------------------------------*/
 /* Attempt to match two property lists representing series/	*/
 /* parallel combinations of devices.  Where the number of 	*/
@@ -4691,8 +4723,12 @@ void parallel_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
 /* 1-to-1 matching in PropertyMatch().				*/
 /*--------------------------------------------------------------*/
 
-void PropertySortAndCombine(struct objlist *pre1, struct nlist *tp1,
-		struct objlist *pre2, struct nlist *tp2)
+/* Return TRUE only for a complete one-to-one property match.  On
+ * FALSE the caller must check the remaining records after reduction.
+ */
+static int PropertySortAndCombine(struct objlist *pre1, struct nlist *tp1,
+		struct objlist *pre2, struct nlist *tp2,
+		struct Element *E1, struct Element *E2)
 {
    struct objlist *obn, *obp;
    struct objlist *ob1, *ob2;
@@ -4727,7 +4763,7 @@ void PropertySortAndCombine(struct objlist *pre1, struct nlist *tp1,
       if (icount1 < 2 && icount2 < 2) {
 	 /* Printf("Networks have been reduced to 1 device each; "
 			"optimization done.\n"); */
-	 return;
+	 return FALSE;
       }
 
       // Construct a string of characters representing the networks
@@ -4779,6 +4815,18 @@ void PropertySortAndCombine(struct objlist *pre1, struct nlist *tp1,
 
       /* Printf("Diagnostic: network1 is \"%s\"  "
       		"network2 is \"%s\"\n", netwk1, netwk2); */
+
+      /* A tolerance interval can overlap several others.  Sorting each
+       * side independently cannot always pair compatible records.  Try
+       * the actual property checks before any lossy combination.
+       */
+      if (icount1 == icount2 && !strcmp(netwk1, netwk2) &&
+              simple_run(netwk1) &&
+              match_run(ob1, tp1, E1, ob2, tp2, E2, icount1)) {
+          FREE(netwk1);
+          FREE(netwk2);
+          return TRUE;
+      }
 
       /* Method to resolve any network to the largest solution that	   */
       /* matches both sides.  Use the netwk1, netwk2 strings to determine  */
@@ -4973,6 +5021,7 @@ void PropertySortAndCombine(struct objlist *pre1, struct nlist *tp1,
    }
    if (iterations > 1)
       Printf("No more changes can be made to series/parallel networks.\n");
+   return FALSE;
 }
 
 /*--------------------------------------------------------------*/
@@ -6008,6 +6057,61 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
 
 }
 
+/* Find a one-to-one pairing using the normal property checks.  Search
+ * for an augmenting path from each left record.  If a right record is
+ * taken, its partner can move to another compatible record.  Keep only
+ * the current pairing and the search path, without a dense edge matrix.
+ */
+static int match_run(struct objlist *a, struct nlist *ca, struct Element *ea,
+        struct objlist *b, struct nlist *cb, struct Element *eb, int n)
+{
+    struct run_pair {
+        struct objlist *left, *right;
+        int left_to_right, right_to_left, from_left, seen, queue;
+    } *p;
+    int i, j, root, head, tail, k, prev, count, result;
+
+    p = (struct run_pair *)MALLOC(n * sizeof(*p));
+    for (i = 0; i < n; i++, a = a->next, b = b->next) {
+        p[i].left = a;
+        p[i].right = b;
+        p[i].left_to_right = p[i].right_to_left = p[i].seen = -1;
+    }
+    for (root = 0; root < n; root++) {
+        p[0].queue = root;
+        for (head = 0, tail = 1; head < tail; head++) {
+            i = p[head].queue;
+            /* Try the corresponding position first for ordered runs. */
+            for (k = 0, j = i; k < n; k++, j = (j + 1) % n) {
+                if (p[j].seen == root) continue;
+                result = 1;
+                PropertyCheckMismatch(p[i].left, ca, ea->object->instance.name,
+                        p[j].right, cb, eb->object->instance.name, ea, eb,
+                        FALSE, FALSE, &count, &result);
+                if (count || result < 0) continue;
+                p[j].seen = root;
+                p[j].from_left = i;
+                if (p[j].right_to_left < 0) goto augment;
+                p[tail++].queue = p[j].right_to_left;
+            }
+        }
+        FREE(p);
+        return FALSE;
+
+augment:
+        /* Flip the path back to the previously unmatched root. */
+        while (j >= 0) {
+            i = p[j].from_left;
+            prev = p[i].left_to_right;
+            p[i].left_to_right = j;
+            p[j].right_to_left = i;
+            j = prev;
+        }
+    }
+    FREE(p);
+    return TRUE;
+}
+
 /*--------------------------------------------------------------*/
 /* Dump a description of a device's series/parallel network	*/
 /*--------------------------------------------------------------*/
@@ -6278,8 +6382,15 @@ PropertyMatch(struct Element *E1, struct Element *E2,
    }
 
    // Attempt to organize devices by series and parallel combination
-   if (t1type == PROPERTY && t2type == PROPERTY)
-      PropertySortAndCombine(obn1, tc1, obn2, tc2);
+   if (t1type == PROPERTY && t2type == PROPERTY &&
+           PropertySortAndCombine(obn1, tc1, obn2, tc2, E1, E2)) {
+      *retval = mismatches;
+#ifdef TCL_NETGEN
+      return NULL;
+#else
+      return;
+#endif
+   }
 
    // PropertySortAndCombine can move the first property, so recompute it
    // for each circuit.
