@@ -22,6 +22,13 @@ install-tcl: netgenexec${EXEEXT} $(DESTDIR)${INSTALL_BINDIR}/netgen.sh ${TCL_FIL
 	${RM} $(DESTDIR)${INSTALL_TCLDIR}/netgenexec${EXEEXT}
 	${CP} netgenexec${EXEEXT} $(DESTDIR)${INSTALL_TCLDIR}/netgenexec${EXEEXT}
 
+uninstall:
+	@echo --- removing Tcl/Tk files from $(DESTDIR)${INSTALL_TCLDIR}
+	${RM} $(DESTDIR)${INSTALL_BINDIR}/netgen.sh \
+	      $(DESTDIR)${INSTALL_BINDIR}/netgen \
+	      $(TCL_FILES) \
+	      $(DESTDIR)${INSTALL_TCLDIR}/netgenexec${EXEEXT}
+
 netgenexec${EXEEXT}: netgenexec.c
 	${CC} ${CFLAGS} ${CPPFLAGS} ${DFLAGS_NOSTUB} netgenexec.c \
 		-o netgenexec${EXEEXT} \

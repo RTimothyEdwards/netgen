@@ -65,6 +65,15 @@ install: $(DESTDIR)${INSTALL_BINDIR}/netgen $(DESTDIR)${INSTALL_BINDIR}/netcomp 
 		$(DESTDIR)${INSTALL_BINDIR}/inetcomp $(DESTDIR)${INSTALL_BINDIR}/ntk2adl \
 		$(DESTDIR)${INSTALL_BINDIR}/ntk2xnf
 
+uninstall:
+	@echo --- removing executables from $(DESTDIR)${INSTALL_BINDIR}
+	${RM} $(DESTDIR)${INSTALL_BINDIR}/netgen \
+	      $(DESTDIR)${INSTALL_BINDIR}/netcomp \
+	      $(DESTDIR)${INSTALL_BINDIR}/inetcomp \
+	      $(DESTDIR)${INSTALL_BINDIR}/ntk2adl \
+	      $(DESTDIR)${INSTALL_BINDIR}/ntk2xnf
+	${RM} $(DESTDIR)${INSTALL_TCLDIR}/tclnetgen${SHDLIB_EXT}
+
 install-tcl: $(DESTDIR)${INSTALL_TCLDIR} $(DESTDIR)${INSTALL_TCLDIR}/tclnetgen${SHDLIB_EXT}
 
 $(DESTDIR)${INSTALL_TCLDIR}/tclnetgen${SHDLIB_EXT}: tclnetgen${SHDLIB_EXT}

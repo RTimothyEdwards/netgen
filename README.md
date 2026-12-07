@@ -133,6 +133,19 @@ make
 make install
 ```
 
+UNINSTALLING NETGEN:
+--------------------
+"make uninstall" removes the files that "make install" copied, honoring the
+same prefix and DESTDIR:
+
+```bash
+make uninstall
+make uninstall DESTDIR=/tmp/stage
+```
+
+Files are removed by name, so an uninstall cannot tell them apart from
+files of the same name installed by a package manager (pacman, apt-cyg,
+...).  Check before removing a shared directory such as /usr/local.
 
 IN CASE OF FAILURE
 -------------------
