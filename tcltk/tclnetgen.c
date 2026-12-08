@@ -4104,8 +4104,14 @@ _netcmp_property(ClientData clientData,
 			result = Tcl_ListObjIndex(interp, objv[i], 1, &tobj2);
 			if (result != TCL_OK) return result;
 
+			/* Set both ival and dval, since which one is used	*/
+			/* depends on the type of the property (e.g., a	*/
+			/* tolerance of "0" for a property of type double).	*/
+
 			result = Tcl_GetIntFromObj(interp, tobj2, &ival);
-			if (result != TCL_OK) {
+			if (result == TCL_OK)
+			    dval = (double)ival;
+			else {
 			    Tcl_ResetResult(interp);
 			    if (!strncasecmp(Tcl_GetString(tobj2), "inf", 3)) {
 				ival = 1<<30;
@@ -4114,6 +4120,10 @@ _netcmp_property(ClientData clientData,
 			    else if ((result = Tcl_GetDoubleFromObj(interp, tobj2, &dval))
 					!= TCL_OK)
 				return result;
+			    else if (dval >= (double)(1<<30))
+				ival = 1<<30;
+			    else
+				ival = (int)(dval + 0.5);
 			}
 			PropertyTolerance(tp->name, fnum, Tcl_GetString(tobj1),
 					ival, dval);
