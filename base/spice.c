@@ -55,6 +55,21 @@ struct hashdict spiceparams;
 // black-box subcells.
 int auto_blackbox = FALSE;
 
+/* Copy a plain SPICE model or unwrap its CDL $[name] spelling. */
+static void CopySpiceModel(char *model, const char *token)
+{
+   char *end;
+
+   if (strncmp(token, "$[", 2) == 0) {
+      snprintf(model, MAX_STR_LEN - 1, "%s", token + 2);
+      end = strchr(model, ']');
+      if (end != NULL) *end = '\0';
+   }
+   else {
+      snprintf(model, MAX_STR_LEN - 1, "%s", token);
+   }
+}
+
 // Check if a token represents a numerical value (with
 // units) or an expression.  This is basically a hack
 // to see if it either passes StringIsValue() or is
@@ -1156,7 +1171,7 @@ skip_ends:
 
 	model[0] = '\0';
 	if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL))
-	   snprintf(model, MAX_STR_LEN-1, "%s", nexttok);
+	   CopySpiceModel(model, nexttok);
 
 	/* Any other device properties? */
         while (nexttok != NULL)
@@ -1169,9 +1184,7 @@ skip_ends:
 	   }
 	   else if (!strncmp(nexttok, "$[", 2)) {
 	      // Support for CDL modeled capacitor format
-	      snprintf(model, MAX_STR_LEN-1, "%s", nexttok + 2);
-	      if ((eqptr = strchr(model, ']')) != NULL)
-		 *eqptr = '\0';
+	      CopySpiceModel(model, nexttok);
 	   }
 	   else if (StringIsValueOrExpression(nexttok)) {
 		// Suport for value passed to modeled capacitor
@@ -1249,7 +1262,7 @@ skip_ends:
 
 	model[0] = '\0';
 	if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL))
-	   snprintf(model, MAX_STR_LEN-1, "%s", nexttok);
+	   CopySpiceModel(model, nexttok);
 
 	/* Any other device properties? */
         while (nexttok != NULL) {
@@ -1261,9 +1274,7 @@ skip_ends:
 	   }
 	   else if (!strncmp(nexttok, "$[", 2)) {
 	      // Support for CDL modeled resistor format
-	      snprintf(model, MAX_STR_LEN-1, "%s", nexttok + 2);
-	      if ((eqptr = strchr(model, ']')) != NULL)
-		 *eqptr = '\0';
+	      CopySpiceModel(model, nexttok);
 	   }
 	   else if (StringIsValueOrExpression(nexttok)) {
 		// Suport for value passed to modeled resistor
