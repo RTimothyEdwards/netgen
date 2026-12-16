@@ -1051,7 +1051,7 @@ skip_ends:
       }
       else if (CountPorts(model, filenum) != 3) {
 	 /* Modeled device:  Make sure it has the right number of ports */
-	 Fprintf(stderr, "Device \"%s\" has wrong number of ports for a BJT.\n");
+	 Fprintf(stderr, "Device \"%s\" has wrong number of ports for a BJT.\n", model);
 	 goto baddevice;
       }
 
@@ -1123,7 +1123,7 @@ skip_ends:
       }
       else if (CountPorts(model, filenum) != 4) {
 	 /* Modeled device:  Make sure it has the right number of ports */
-	 Fprintf(stderr, "Device \"%s\" has wrong number of ports for a MOSFET.\n");
+	 Fprintf(stderr, "Device \"%s\" has wrong number of ports for a MOSFET.\n", model);
 	 goto baddevice;
       }
 
@@ -1170,14 +1170,15 @@ skip_ends:
 	/* sure that this does not start the list of parameters.	*/
 
 	model[0] = '\0';
-	if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL))
+	if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL)) {
 	   CopySpiceModel(model, nexttok);
+	   SpiceTokNoNewline();
+	}
 
 	/* Any other device properties? */
         while (nexttok != NULL)
         {
-	   SpiceTokNoNewline();
-	   if ((nexttok == NULL) || (nexttok[0] == '\0')) break;
+	   if (nexttok[0] == '\0') break;
 	   if ((eqptr = strchr(nexttok, '=')) != NULL) {
 	      *eqptr = '\0';
 	      AddProperty(&kvlist, nexttok, eqptr + 1);
@@ -1190,6 +1191,7 @@ skip_ends:
 		// Suport for value passed to modeled capacitor
 	        AddProperty(&kvlist, "value", nexttok);
 	   }
+	   SpiceTokNoNewline();
 	}
 
 	if (model[0] == '\0')
@@ -1209,7 +1211,7 @@ skip_ends:
            else if (CountPorts(model, filenum) != 2) {
 	      /* Modeled device:  Make sure it has the right number of ports */
 	      Fprintf(stderr, "Device \"%s\" has wrong number of ports for a "
-			"capacitor.\n");
+			"capacitor.\n", model);
 	      goto baddevice;
            }
 	   usemodel = 1;
@@ -1261,13 +1263,14 @@ skip_ends:
 	/* sure that this does not start the list of parameters.	*/
 
 	model[0] = '\0';
-	if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL))
+	if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL)) {
 	   CopySpiceModel(model, nexttok);
+	   SpiceTokNoNewline();
+	}
 
 	/* Any other device properties? */
         while (nexttok != NULL) {
-	   SpiceTokNoNewline();
-	   if ((nexttok == NULL) || (nexttok[0] == '\0')) break;
+	   if (nexttok[0] == '\0') break;
 	   if ((eqptr = strchr(nexttok, '=')) != NULL) {
 	      *eqptr = '\0';
 	       AddProperty(&kvlist, nexttok, eqptr + 1);
@@ -1280,6 +1283,7 @@ skip_ends:
 		// Suport for value passed to modeled resistor
 	        AddProperty(&kvlist, "value", nexttok);
 	   }
+	   SpiceTokNoNewline();
 	}
 
 	if (model[0] != '\0')
@@ -1359,7 +1363,7 @@ skip_ends:
       }
       else if (CountPorts(model, filenum) != 2) {
 	 /* Modeled device:  Make sure it has the right number of ports */
-	 Fprintf(stderr, "Device \"%s\" has wrong number of ports for a diode.\n");
+	 Fprintf(stderr, "Device \"%s\" has wrong number of ports for a diode.\n", model);
 	 goto baddevice;
       }
       snprintf(instname, MAX_STR_LEN-1, "%s:%s", model, inst);
@@ -1403,17 +1407,19 @@ skip_ends:
 	/* sure that this does not start the list of parameters.	*/
 
 	model[0] = '\0';
-	if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL))
+	if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL)) {
 	   snprintf(model, MAX_STR_LEN-1, "%s", nexttok);
+	   SpiceTokNoNewline();
+	}
 
 	/* Any other device properties? */
         while (nexttok != NULL) {
-	   SpiceTokNoNewline();
-	   if ((nexttok == NULL) || (nexttok[0] == '\0')) break;
+	   if (nexttok[0] == '\0') break;
 	   if ((eqptr = strchr(nexttok, '=')) != NULL) {
 	      *eqptr = '\0';
 	      AddProperty(&kvlist, nexttok, eqptr + 1);
 	   }
+	   SpiceTokNoNewline();
 	}
 
 	if (model[0] != '\0')
@@ -1432,7 +1438,7 @@ skip_ends:
            else if (CountPorts(model, filenum) != 4) {
 	      /* Modeled device:  Make sure it has the right number of ports */
 	      Fprintf(stderr, "Device \"%s\" has wrong number of ports for a "
-			"transmission line.\n");
+			"transmission line.\n", model);
 	      goto baddevice;
            }
 	   usemodel = 1;
@@ -1484,15 +1490,17 @@ skip_ends:
 
       model[0] = '\0';
       if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL))
-	  CopySpiceModel(model, nexttok);
+      {
+	 CopySpiceModel(model, nexttok);
+	 SpiceTokNoNewline();
+      }
 
       /* Any other device properties? */
       while (nexttok != NULL)
       {
 	 /* Parse for M and other parameters */
 
-	 SpiceTokNoNewline();
-	 if ((nexttok == NULL) || (nexttok[0] == '\0')) break;
+	 if (nexttok[0] == '\0') break;
 	 if ((eqptr = strchr(nexttok, '=')) != NULL)
 	 {
 	    *eqptr = '\0';
@@ -1506,6 +1514,7 @@ skip_ends:
 	    // Support for value passed to modeled inductor
 	    AddProperty(&kvlist, "value", nexttok);
 	 }
+	 SpiceTokNoNewline();
       }
 
       if (model[0] != '\0')
@@ -1545,6 +1554,7 @@ skip_ends:
 
     else if (toupper(nexttok[0]) == 'V') {	/* voltage source */
       char pos[MAX_STR_LEN], neg[MAX_STR_LEN];
+      int hasvalue = FALSE;
       pos[MAX_STR_LEN-1] = '\0';
       neg[MAX_STR_LEN-1] = '\0';
 
@@ -1572,23 +1582,26 @@ skip_ends:
       if (nexttok != NULL) {
 	 if (StringIsValueOrExpression(nexttok)) {
 	     AddProperty(&kvlist, "value", nexttok);
+	     hasvalue = TRUE;
+	     SpiceTokNoNewline();
 	 }
       }
 
       /* Any other device properties? */
       while (nexttok != NULL)
       {
-	 SpiceTokNoNewline();
-	 if ((nexttok == NULL) || (nexttok[0] == '\0')) break;
+	 if (nexttok[0] == '\0') break;
 	 if ((eqptr = strchr(nexttok, '=')) != NULL)
 	 {
 	    *eqptr = '\0';
 	    AddProperty(&kvlist, nexttok, eqptr + 1);
 	 }
-	 else if (StringIsValueOrExpression(nexttok)) {
+	 else if (!hasvalue && StringIsValueOrExpression(nexttok)) {
+	    // Only the first number is the value (e.g., "DC 1.8 AC 1")
 	    AddProperty(&kvlist, "value", nexttok);
-	    SpiceTokNoNewline();
+	    hasvalue = TRUE;
 	 }
+	 SpiceTokNoNewline();
       }
       strcpy(model, "vsrc");		/* Default voltage source */
       if (LookupCellFile(model, filenum) == NULL) {
@@ -1613,6 +1626,7 @@ skip_ends:
     }
     else if (toupper(nexttok[0]) == 'I') {	/* current source */
       char pos[MAX_STR_LEN], neg[MAX_STR_LEN];
+      int hasvalue = FALSE;
       pos[MAX_STR_LEN-1] = '\0';
       neg[MAX_STR_LEN-1] = '\0';
 
@@ -1632,17 +1646,18 @@ skip_ends:
       /* Any device properties? */
       while (nexttok != NULL)
       {
-	 SpiceTokNoNewline();
-	 if ((nexttok == NULL) || (nexttok[0] == '\0')) break;
+	 if (nexttok[0] == '\0') break;
 	 if ((eqptr = strchr(nexttok, '=')) != NULL)
 	 {
 	    *eqptr = '\0';
 	    AddProperty(&kvlist, nexttok, eqptr + 1);
 	 }
-	 else if (StringIsValueOrExpression(nexttok)) {
+	 else if (!hasvalue && StringIsValueOrExpression(nexttok)) {
+	    // Only the first number is the value (e.g., "DC 1.8 AC 1")
 	    AddProperty(&kvlist, "value", nexttok);
-	    SpiceTokNoNewline();
+	    hasvalue = TRUE;
 	 }
+	 SpiceTokNoNewline();
       }
       strcpy(model, "isrc");		/* Default current source */
       if (LookupCellFile(model, filenum) == NULL) {
@@ -1657,7 +1672,7 @@ skip_ends:
       else if (CountPorts(model, filenum) != 2) {
 	 /* Modeled device:  Make sure it has the right number of ports */
 	 Fprintf(stderr, "Device \"%s\" has wrong number of ports for a "
-			"current source.\n");
+			"current source.\n", inst);
 	 goto baddevice;
       }
       snprintf(instname, MAX_STR_LEN-1, "%s:%s", model, inst);
@@ -1667,6 +1682,7 @@ skip_ends:
     }
     else if (toupper(nexttok[0]) == 'E') {	/* controlled voltage source */
       char pos[MAX_STR_LEN], neg[MAX_STR_LEN], ctrlp[MAX_STR_LEN], ctrln[MAX_STR_LEN];
+      int hasvalue = FALSE;
       pos[MAX_STR_LEN-1] = '\0';
       neg[MAX_STR_LEN-1] = '\0';
       ctrlp[MAX_STR_LEN-1] = '\0';
@@ -1689,23 +1705,24 @@ skip_ends:
       /* make sure all the nodes exist */
       if (LookupObject(pos, CurrentCell) == NULL) Node(pos);
       if (LookupObject(neg, CurrentCell) == NULL) Node(neg);
-      if (LookupObject(ctrlp, CurrentCell) == NULL) Node(neg);
-      if (LookupObject(ctrln, CurrentCell) == NULL) Node(neg);
+      if (LookupObject(ctrlp, CurrentCell) == NULL) Node(ctrlp);
+      if (LookupObject(ctrln, CurrentCell) == NULL) Node(ctrln);
 
       /* Any device properties? */
       while (nexttok != NULL)
       {
-	 SpiceTokNoNewline();
-	 if ((nexttok == NULL) || (nexttok[0] == '\0')) break;
+	 if (nexttok[0] == '\0') break;
 	 if ((eqptr = strchr(nexttok, '=')) != NULL)
 	 {
 	    *eqptr = '\0';
 	    AddProperty(&kvlist, nexttok, eqptr + 1);
 	 }
-	 else if (StringIsValueOrExpression(nexttok)) {
+	 else if (!hasvalue && StringIsValueOrExpression(nexttok)) {
+	    // Only the first number is the value (e.g., "DC 1.8 AC 1")
 	    AddProperty(&kvlist, "value", nexttok);
-	    SpiceTokNoNewline();
+	    hasvalue = TRUE;
 	 }
+	 SpiceTokNoNewline();
       }
       strcpy(model, "vcvs");		/* Default controlled voltage source */
       if (LookupCellFile(model, filenum) == NULL) {
@@ -1722,7 +1739,7 @@ skip_ends:
       else if (CountPorts(model, filenum) != 4) {
 	 /* Modeled device:  Make sure it has the right number of ports */
 	 Fprintf(stderr, "Device \"%s\" has wrong number of ports for a "
-			"controlled voltage source.\n");
+			"controlled voltage source.\n", inst);
 	 goto baddevice;
       }
       snprintf(instname, MAX_STR_LEN-1, "%s:%s", model, inst);
