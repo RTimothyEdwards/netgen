@@ -21,8 +21,10 @@ anneal.o: anneal.c config.h pdutils.h hash.h objlist.h embed.h timing.h \
  print.h dbug.h
 ext.o: ext.c config.h pdutils.h netgen.h objlist.h hash.h netfile.h \
  print.h
-netcmp.o: netcmp.c config.h pdutils.h netgen.h objlist.h netcmp.h hash.h \
- query.h netfile.h print.h dbug.h
+netcmp.o: netcmp.c config.h pdutils.h netgen.h objlist.h netcmp.h matching.h \
+ hash.h query.h netfile.h print.h dbug.h flatten.h
+matching.o: matching.c config.h pdutils.h netgen.h objlist.h netcmp.h \
+ matching.h hash.h netfile.h print.h dbug.h flatten.h
 netgen.o: netgen.c config.h pdutils.h netgen.h objlist.h hash.h netfile.h \
  print.h netcmp.h
 pdutils.o: pdutils.c config.h pdutils.h netgen.h objlist.h
@@ -36,7 +38,7 @@ flatten.o: flatten.c config.h pdutils.h netgen.h objlist.h hash.h print.h \
 place.o: place.c config.h pdutils.h netgen.h objlist.h hash.h query.h \
  netfile.h embed.h dbug.h print.h
 spice.o: spice.c config.h pdutils.h netgen.h objlist.h hash.h netfile.h \
- print.h
+ print.h query.h netcmp.h matching.h
 wombat.o: wombat.c config.h pdutils.h netgen.h objlist.h hash.h netfile.h \
  print.h
 xilinx.o: xilinx.c config.h pdutils.h netgen.h objlist.h netfile.h hash.h \

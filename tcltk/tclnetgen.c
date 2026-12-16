@@ -35,6 +35,7 @@ the Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA. */
 #include "netgen.h"
 #include "objlist.h"
 #include "netcmp.h"
+#include "matching.h"
 #include "dbug.h"
 #include "print.h"
 #include "query.h"	/* for ElementNodes() */
@@ -2492,7 +2493,7 @@ _netcmp_summary(ClientData clientData,
 /*		[legal|illegal]				*/
 /*	netgen::print merged				*/
 /*	    Return the names of merged devices (see	*/
-/*	    MergedDeviceList() in netcmp.c).		*/
+/*	    MergedDeviceList() in matching.c).		*/
 /* Formerly: P						*/
 /* Results:						*/
 /* Side Effects:					*/

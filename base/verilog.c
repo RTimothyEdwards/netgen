@@ -60,6 +60,7 @@ extern Tcl_Interp *netgeninterp;
 #include "print.h"
 #include "hash.h"
 #include "netcmp.h"
+#include "matching.h"
 
 // See netfile.c for explanation of delimiters.  'X'
 // separates single-character delimiters from two-character delimiters.
@@ -2062,7 +2063,7 @@ end_module:
 	 /* Otherwise, the placeholder has named pins (from verilog	*/
 	 /* instances), which are matched by name below.		*/
 
-         /* MatchPins is part of netcmp and normally Circuit2 is the
+         /* MatchPins is part of matching.c and normally Circuit2 is the
           * circuit being matched, so set Circuit2 to the original
           * verilog black-box cell, and MatchPins() will force its
           * pins to be rearranged to match the module definition just

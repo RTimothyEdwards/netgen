@@ -47,6 +47,7 @@ the Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA. */
 #include "query.h"
 #include "objlist.h"
 #include "netcmp.h"
+#include "matching.h"
 
 // Global storage for parameters from .PARAM
 struct hashdict spiceparams;
@@ -762,7 +763,7 @@ skip_ends:
 	 Printf("Verilog placeholder %s replaced by SPICE definition\n",
 		tpsave->name);
          tpplace = LookupCellFile("_PLACEHOLDER_", filenum);
-	 /* MatchPins is part of netcmp and normally Circuit2 is the
+	 /* MatchPins is part of matching.c and normally Circuit2 is the
 	  * circuit being matched, so set Circuit2 to the original
 	  * verilog black-box cell, and MatchPins() will force its
 	  * pins to be rearranged to match the SPICE definition just
@@ -1934,7 +1935,7 @@ skip_ends:
 	 /* connects its nets in order, which is the order of the pins in	*/
 	 /* the cell definition, not of the placeholder.  Flag the		*/
 	 /* instance, so that when the definition is read, its nets are	*/
-	 /* kept in order (see reorderpins() in netcmp.c).			*/
+	 /* kept in order (see reorderpins() in matching.c).		*/
 	 positional = 1;
       }
 
