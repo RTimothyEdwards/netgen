@@ -1484,7 +1484,7 @@ skip_ends:
 
       model[0] = '\0';
       if ((nexttok != NULL) && ((eqptr = strchr(nexttok, '=')) == NULL))
-	  snprintf(model, MAX_STR_LEN-1, "%s", nexttok);
+	  CopySpiceModel(model, nexttok);
 
       /* Any other device properties? */
       while (nexttok != NULL)
@@ -1498,6 +1498,14 @@ skip_ends:
 	    *eqptr = '\0';
 	    AddProperty(&kvlist, nexttok, eqptr + 1);
 	 }
+	 else if (!strncmp(nexttok, "$[", 2)) {
+	    // Support for CDL modeled inductor format
+	    CopySpiceModel(model, nexttok);
+	 }
+	 else if (StringIsValueOrExpression(nexttok)) {
+	    // Support for value passed to modeled inductor
+	    AddProperty(&kvlist, "value", nexttok);
+	 }
       }
 
       if (model[0] != '\0')
@@ -1506,6 +1514,7 @@ skip_ends:
 	    CellDef(model, filenum);
 	    Port("end_a");
 	    Port("end_b");
+	    PropertyValue(model, filenum, "value", 0.01, 0.0);
 	    PropertyInteger(model, filenum, "M", 0, 1);
 	    SetClass(CLASS_INDUCTOR);
             EndCell();
@@ -1514,7 +1523,7 @@ skip_ends:
          else if (CountPorts(model, filenum) != 2) {
 	      /* Modeled device:  Make sure it has the right number of ports */
 	      Fprintf(stderr, "Device \"%s\" has wrong number of ports for an "
-			"inductor.\n");
+			"inductor.\n", model);
 	      goto baddevice;
          }
 	 usemodel = 1;
