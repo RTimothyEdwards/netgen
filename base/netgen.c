@@ -2317,7 +2317,7 @@ struct objlist *LinkProperties(char *model, struct keyvalue *topptr)
 
     tp = GetObject();
     tp->type = PROPERTY;
-    tp->name = strsave("properties");
+    tp->name = strsave(PROP_RECORD_NAME);
     tp->node = -2;		/* Don't report as disconnected node */
     tp->next = NULL;
     tp->model.class = strsave(model);
@@ -3213,177 +3213,134 @@ void ConnectAllNodes(char *model, int file)
 /* two circuits being matched will be treated as a property error.	*/
 /*----------------------------------------------------------------------*/
 
-/* add_prop_tag --- add the tag character tagc to the property list of	*/
-/* obr.  obr points to the first property record.			*/
+/*----------------------------------------------------------------------*/
+/* The topology of devices that have been merged in series and parallel	*/
+/* is kept in the order of the property records (one per device), and	*/
+/* in a property "_tag", which is a string of characters that come	*/
+/* before the device:							*/
+/*									*/
+/*	(	Start of a group					*/
+/*	)	End of a group						*/
+/*	+	The next device or group is in series with the last one	*/
+/*									*/
+/* Devices and groups with no "+" between them are in parallel.  Any	*/
+/* group that is part of another one has parentheses around it, as does	*/
+/* a set of devices in series (so that it can be followed by a device	*/
+/* in parallel).  The end of a group is implied at the end of the list.	*/
+/* For example, with "D" for each device, "(D+D)D" is two devices in	*/
+/* series, in parallel with a third one.  The property "_tag", if there	*/
+/* is one, is always the first one in the record.			*/
+/*----------------------------------------------------------------------*/
 
-int add_prop_tag(struct objlist *obr, char tagc)
+/* Return the tag string of a property record (empty if it has none) */
+
+char *GetRecordTag(struct objlist *ob)
 {
-   struct objlist *nob;
-   int i, k, l;
-   struct valuelist *kv, *kv2;
-   int hastag;
-   char *tmpstr;
+   struct valuelist *kv = ob->instance.props;
 
-   hastag = FALSE;
-   for (nob = obr; nob; nob = nob->next) {
-      if (nob->type != PROPERTY) break;
-      for (i = 0; ; i++) {
-         kv = &(nob->instance.props[i]);
-	 if (kv->type == PROP_ENDLIST) break;
-         if (kv->type == PROP_STRING) {
-	    if (!strcmp(kv->key, "_tag")) {
-	       hastag = TRUE;
-	       break;
-	    }
-	 }
-      }
-   }
-   if (hastag) {
-      if (nob == obr) {
-         // If _tag was first in the list, then just prepend tagc to the tag value
-	 tmpstr = kv->value.string;
-         kv->value.string = (char *)MALLOC(strlen(tmpstr) + 2);
-	 sprintf(kv->value.string, "%c%s", tagc, tmpstr);
-	 FREE(tmpstr);
-      }
-      else {
-         // Add a _tag key to the first property list and set value to tagc
-
-	 kv = &(obr->instance.props[i]);
-	 k = 0;
-	 for (k = 0; ; k++) {
-	    kv = &(obr->instance.props[k]);
-	    if (kv->type == PROP_ENDLIST)
-	       break;
-         }
-	 kv2 = (struct valuelist *)MALLOC((k + 2) * sizeof(struct valuelist));
-	 kv2->key = strsave("_tag");
-	 kv2->type = PROP_STRING;
-	 /* Value is set to tagc */
-	 kv2->value.string = (char *)MALLOC(2);
-	 sprintf(kv2->value.string, "%c", tagc);
-	 for (l = 0; l <= k; l++)
-	    kv2[l + 1] = obr->instance.props[l];
-	 FREE(obr->instance.props);
-	 obr->instance.props = kv2;
-      }
-   }
-   return hastag;
+   if ((kv == NULL) || (kv->type != PROP_STRING) || (kv->key == NULL) ||
+		strcmp(kv->key, "_tag"))
+      return "";
+   return kv->value.string;
 }
 
-/* add_balancing_close --- find the number of unbalanced 'open'		*/
-/* records in ob1's property list, and prepend the correct number of	*/
-/* 'C' closures to the property list of ob2.				*/
+/* Set the tag string of a property record.  An empty string removes it. */
 
-void add_balancing_close(struct objlist *ob1, struct objlist *ob2)
+void SetRecordTag(struct objlist *ob, char *tag)
 {
-   struct objlist *nob;
-   int i, k, l;
    struct valuelist *kv, *kv2;
-   int opentags;
-   char *tmpstr, *tag;
+   int k, hastag;
 
-   /* Find the first property record in ob1. */
-   for (nob = ob1->next; nob && nob->type != FIRSTPIN; nob = nob->next)
-      if (nob->type == PROPERTY)
-	 break;
-   if (nob == NULL || nob->type != PROPERTY) return;	// shouldn't happen
+   kv = ob->instance.props;
+   hastag = (*GetRecordTag(ob) != '\0');
 
-   opentags = 0;
-   for (; nob->next && nob->next->type == PROPERTY; nob = nob->next) {
-      for (i = 0; ; i++) {
-         kv = &(nob->instance.props[i]);
-	 if (kv->type == PROP_ENDLIST) break;
-         if (kv->type == PROP_STRING) {
-	    if (!strcmp(kv->key, "_tag")) {
-	       for (tag = kv->value.string; *tag != '\0'; tag++) {
-		  if (*tag == '(') opentags++;
-		  else if (*tag == ')') opentags--;
-	       }
-               break;
-	    }
-	 }
-      }
+   if (*tag == '\0') {
+      if (!hastag) return;
+      FreeString(kv->key);
+      FreeString(kv->value.string);
+      for (k = 0; kv[k].type != PROP_ENDLIST; k++) kv[k] = kv[k + 1];
    }
-   if (opentags == 0) return;
-
-   /* Find the first property record in ob2. */
-   for (nob = ob2->next; nob && nob->type != FIRSTPIN; nob = nob->next)
-      if (nob->type == PROPERTY)
-	 break;
-   if (nob->type != PROPERTY) return;	// shouldn't happen
-
-   // This is slow but it's the easiest way to do it
-   while (opentags-- > 0) add_prop_tag(nob, ')');
+   else if (hastag) {
+      tag = strsave(tag);
+      FreeString(kv->value.string);
+      kv->value.string = tag;
+   }
+   else {
+      for (k = 0; kv[k].type != PROP_ENDLIST; k++);
+      kv2 = NewPropValue(k + 2);
+      kv2->key = strsave("_tag");
+      kv2->type = PROP_STRING;
+      kv2->value.string = strsave(tag);
+      for (; k >= 0; k--) kv2[k + 1] = kv[k];
+      FREE(kv);
+      ob->instance.props = kv2;
+   }
 }
 
-/* Remove unneeded group tags, when device merging has removed all but	*/
-/* one, or all but parallel devices inside a group.   For simplicity,	*/
-/* handle only one group at a time.  Return 1 if a group was removed	*/
-/* and 0 if not.  The caller should run repeatedly until the routine	*/
-/* returns 0.								*/
+/* Add to the start of the tag of a property record:  "nclose" characters	*/
+/* ")", followed by the string "tag".					*/
 
-int remove_group_tags(struct objlist *ob)
+static void add_record_tag(struct objlist *ob, int nclose, char *tag)
 {
-   struct objlist *nob, *sob;
-   int i, si, stags;
-   struct valuelist *kv;
+   char *oldtag, *newtag;
+
+   oldtag = GetRecordTag(ob);
+   newtag = (char *)MALLOC(nclose + strlen(tag) + strlen(oldtag) + 1);
+   memset(newtag, ')', nclose);
+   sprintf(newtag + nclose, "%s%s", tag, oldtag);
+   SetRecordTag(ob, newtag);
+   FREE(newtag);
+}
+
+/* Return the number of groups that are not closed at the end of the	*/
+/* property records starting with "ob".  Set "single" to TRUE if there	*/
+/* is only one record, and "whole" to TRUE if all of the records are in	*/
+/* one group.								*/
+
+static int count_open_groups(struct objlist *ob, int *single, int *whole)
+{
+   struct objlist *nob;
    char *tag;
+   int depth = 0;
 
-   /* Find the first property record in ob. */
-   for (nob = ob->next; nob && nob->type != FIRSTPIN; nob = nob->next)
-      if (nob->type == PROPERTY)
-	 break;
-   if (nob->type != PROPERTY) return 0;	// shouldn't happen
-
-   for (sob = NULL; nob && nob->type == PROPERTY; nob = nob->next) {
-      for (i = 0; ; i++) {
-         kv = &(nob->instance.props[i]);
-	 if (kv->type == PROP_ENDLIST) break;
-         if (kv->type == PROP_STRING) {
-	    if (!strcmp(kv->key, "_tag")) {
-	       for (tag = kv->value.string; *tag != '\0'; tag++) {
-		  if (*tag == '(') {
-		     sob = nob;		/* Save position of open group */
-		     si = i;		/* Save index of open group */
-		     stags = 0;		/* Check for series tags */
-		  }
-		  else if (*tag == '+')
-		     stags++;
-		  else if (*tag == ')') {
-		     if (stags == 0) {
-			/* Remove close tag */
-			for (++i; ; i++) {
-			   nob->instance.props[i - 1] = nob->instance.props[i];
-			   if (nob->instance.props[i].type == PROP_ENDLIST) break;
-			}
-			/* Remove open tag */
-			for (i = si + 1; ; i++) {
-			   sob->instance.props[i - 1] = sob->instance.props[i];
-			   if (sob->instance.props[i].type == PROP_ENDLIST) break;
-			}
-			return 1;
-		     }
-		     sob = NULL;
-		     stags = 0;
-		  }
-	       }
-	    }
-	 }
+   *single = ((ob->next == NULL) || (ob->next->type != PROPERTY));
+   *whole = (*GetRecordTag(ob) == '(');
+   for (nob = ob; nob && (nob->type == PROPERTY); nob = nob->next) {
+      for (tag = GetRecordTag(nob); *tag != '\0'; tag++) {
+	 if (*tag == '(') depth++;
+	 else if (*tag == ')') depth--;
+	 if (depth == 0) *whole = FALSE;
       }
    }
-   if (sob != NULL) {
-      /* Implicit close tag at end */
-      if (stags == 0) {
-	 /* Remove open tag */
-	 for (i = si + 1; ; i++) {
-	    sob->instance.props[i - 1] = sob->instance.props[i];
-	    if (sob->instance.props[i].type == PROP_ENDLIST) break;
-	 }
-	 return 1;
-      }
-   }
-   return 0;
+   return depth;
+}
+
+/* Create a property record with only M = 1, for a device that has no	*/
+/* properties.								*/
+
+static struct objlist *new_property_record(char *model)
+{
+   struct objlist *nob;
+   struct valuelist *kv;
+
+   nob = GetObject();
+   nob->type = PROPERTY;
+   nob->name = strsave(PROP_RECORD_NAME);
+   nob->node = -2;	/* Don't report as disconnected node */
+   nob->model.class = (model == NULL) ? NULL : strsave(model);
+   nob->instance.props = NewPropValue(2);
+
+   kv = &(nob->instance.props[0]);
+   kv->key = strsave("M");
+   kv->type = PROP_INTEGER;
+   kv->value.ival = 1;
+
+   /* End of property list */
+   kv = &(nob->instance.props[1]);
+   kv->key = NULL;
+   kv->type = PROP_ENDLIST;
+   kv->value.ival = 0;
+   return nob;
 }
 
 /*----------------------------------------------------------------------*/
@@ -3414,11 +3371,11 @@ int CombineParallel(char *model, int file)
    struct nlist *tp, *tsub;
    struct objlist *ob, *ob2, *nextob;
    struct objlist *sob, *lob, *nob, *pob, *obr;
-   struct objlist *propfirst, *proplast, *spropfirst, *sproplast;
+   struct objlist *propfirst, *proplast, *spropfirst;
    struct hashdict devdict;
    struct Permutation *perm;
    size_t pcnt;
-   int i, dcnt = 0, hastag;
+   int i, dcnt = 0;
    char *pstr, *p2str, *pptr;
    int *nodecount;
    struct valuelist *kv;
@@ -3589,25 +3546,7 @@ int CombineParallel(char *model, int file)
 	    
             if (spropfirst == NULL) {
 	       /* Create new property instance record if one doesn't exist */
-	       nob = GetObject();
-	       nob->type = PROPERTY;
-	       nob->name = strsave("properties");
-	       nob->node = -2;	/* Don't report as disconnected node */
-	       nob->model.class = strsave(sob->model.class);
-	       nob->instance.props = NewPropValue(2);
-
-	       /* Create property record for property "M" and set to 1 */
-	       kv = &(nob->instance.props[0]);
-	       kv->key = strsave("M");
-	       kv->type = PROP_INTEGER;
-	       kv->value.ival = 1;
-
-	       /* End of property list */
-	       kv = &(nob->instance.props[1]);
-	       kv->key = NULL;
-	       kv->type = PROP_ENDLIST;
-	       kv->value.ival = 0;
-
+	       nob = new_property_record(sob->model.class);
 	       nob->next = pob->next;
 	       pob->next = nob;
 
@@ -3615,26 +3554,13 @@ int CombineParallel(char *model, int file)
 	       if (lob == pob) lob = nob;
 	       spropfirst = nob;
 	    }
+	    /* Keep the names of both devices in the property records */
+	    NameRecords(spropfirst, sob->instance.name);
+
 	    if (propfirst == NULL) {
 	       /* Create new property instance record if one doesn't exist */
-	       nob = GetObject();
-	       nob->type = PROPERTY;
-	       nob->name = strsave("properties");
-	       nob->node = -2;	/* Don't report as disconnected node */
-	       nob->model.class = strsave(ob->model.class);
-	       nob->instance.props = NewPropValue(2);
-
-	       /* Create property record for property "M" and set to 1 */
-	       kv = &(nob->instance.props[0]);
-	       kv->key = strsave("M");
-	       kv->type = PROP_INTEGER;
-	       kv->value.ival = 1;
-
-	       /* End of property list */
-	       kv = &(nob->instance.props[1]);
-	       kv->key = NULL;
-	       kv->type = PROP_ENDLIST;
-	       kv->value.ival = 0;
+	       nob = new_property_record(ob->model.class);
+	       NameRecords(nob, ob->instance.name);
 
 	       /* Prepend to sob's property list */
 	       nob->next = pob->next;
@@ -3643,17 +3569,15 @@ int CombineParallel(char *model, int file)
 	       if (lob == pob) lob = nob;
 	    }
 	    else {
+	       int nopen, single, whole;
 
-	       // Series/Parallel logic:
-	       // If spropfirst has _tag in properties,
-	       // then add an "open" tag at spropfirst
-               add_prop_tag(spropfirst, '(');
+	       NameRecords(propfirst, ob->instance.name);
 
-	       // if propfirst has _tag in properties then add an "open" tag
-	       // to propfirst and a "close" tag to spropfirst
-	       if (add_prop_tag(propfirst, '(')) add_prop_tag(spropfirst, ')');
-
-	       /* Prepend ob's property list to sob */
+	       /* Prepend ob's property list to sob.  Close any group	*/
+	       /* that is open at the end of ob's list.			*/
+	       proplast->next = NULL;
+	       nopen = count_open_groups(propfirst, &single, &whole);
+	       if (nopen > 0) add_record_tag(spropfirst, nopen, "");
 	       proplast->next = pob->next;
 	       pob->next = propfirst;
 	    }
@@ -3814,79 +3738,14 @@ int CombineSeries(char *model, int file)
    for (i = 0; i <= tp->nodename_cache_maxnodenum; i++) {
       if (instlist[i] != NULL) {
          if ((instlist[i][0] != NULL) && (instlist[i][1] != NULL)) {
-	    int k, l;
-	    struct valuelist *kv2;
+	    int nclose, single, whole;
+	    char *tag;
 
             /* Diagnostic */
 	    /* Fprintf(stdout, "Found series instances %s and %s\n",
 			instlist[i][0]->instance.name,
 			instlist[i][1]->instance.name); */
             scnt++;
-
-	    /* To maintain knowledge of the topology, 2nd device gets	*/
-	    /* a parameter '_tag', string value set to "+".		*/
-
-            for (obn = instlist[i][1]; obn->next &&
-			obn->next->type > FIRSTPIN; obn = obn->next);
-	    obp = obn->next;
-
-	    if (obp == NULL || obp->type != PROPERTY) {
-	       struct objlist *nob;
-	       /* No property record, so insert one */
-	       nob = GetObject();
-	       nob->type = PROPERTY;
-	       nob->name = strsave("properties");
-	       nob->node = -2;	/* Don't report as disconnected node */
-	       nob->model.class = (obp == NULL || obp->model.class == NULL) ? NULL :
-				strsave(obp->model.class);
-	       nob->instance.props = NewPropValue(2);
-
-	       /* Create property record for property "_tag" */
-	       kv = &(nob->instance.props[0]);
-	       kv->key = strsave("_tag");
-	       kv->type = PROP_STRING;
-	       /* Value is set to "+" */
-	       kv->value.string = (char *)MALLOC(2);
-	       sprintf(kv->value.string, "+");
-
-	       /* End of property list */
-	       kv = &(nob->instance.props[1]);
-	       kv->key = NULL;
-	       kv->type = PROP_ENDLIST;
-	       kv->value.ival = 0;
-
-	       nob->next = obp;
-	       obn->next = nob;
-	    }
-	    else if (obp->type == PROPERTY) {
-	       /* Add to properties */
-	       k = 0;
-	       for (k = 0; ; k++) {
-		  kv = &(obp->instance.props[k]);
-		  if (kv->type == PROP_ENDLIST) {
-		     kv2 = (struct valuelist *)MALLOC((k + 2) *
-				sizeof(struct valuelist));
-		     kv2->key = strsave("_tag");
-		     kv2->type = PROP_STRING;
-		     /* Value is set to "+" */
-		     kv2->value.string = (char *)MALLOC(2);
-		     sprintf(kv2->value.string, "+");
-		     for (l = 0; l <= k; l++)
-		        kv2[l + 1] = obp->instance.props[l];
-		     FREE(obp->instance.props);
-		     obp->instance.props = kv2;
-		     break;
-		  }
-		  else if (!strcmp(kv->key, "_tag")) {
-		     int l = strlen(kv->value.string);
-		     char *newstr = (char *)MALLOC(l + 2);
-		     sprintf(newstr, "S%s", kv->value.string);
-		     FREE(kv->value.string);
-		     kv->value.string = newstr;
-		     break;
-		  }
-	       }
-	    }
 
             /* Combine these two instances and remove node i */
             for (ob2 = instlist[i][0]; ob2; ob2 = ob2->next) {
@@ -3925,18 +3784,53 @@ int CombineSeries(char *model, int file)
 	    }
 	    if (obs->next) obs->next = NULL;	// Terminate 2nd instance record
 
-	    /* If 1st device has unbalanced 'open' records, then add 'close'	*/
-	    /* records to the 2nd device to balance.				*/
-            add_balancing_close(instlist[i][0], instlist[i][1]);
+	    /* Find the property records of both devices ("obn" for the	*/
+	    /* 1st and "obs" for the 2nd).  Create them if needed.	*/
 
-	    /* Move property record(s) of the 2nd device to the first */
-	    for (obs = instlist[i][1]; obs && obs->type != PROPERTY; obs = obs->next);
-	    while (obs && (obs->type == PROPERTY)) {
-	       obn = obs->next;
-	       obs->next = obp->next;
-	       obp->next = obs;
-	       obs = obn;
+	    for (obn = instlist[i][0]; obn->next && obn->next->type > FIRSTPIN;
+			obn = obn->next);
+	    if (obn->next == NULL || obn->next->type != PROPERTY) {
+	       obs = new_property_record(instlist[i][0]->model.class);
+	       obs->next = obn->next;
+	       obn->next = obs;
+	       if (obp == obn) obp = obs;	/* Last record of 1st device */
 	    }
+	    obn = obn->next;
+
+	    for (obs = instlist[i][1]; obs->next && obs->next->type != PROPERTY;
+			obs = obs->next);
+	    if (obs->next == NULL)
+	       obs->next = new_property_record(instlist[i][1]->model.class);
+	    obs = obs->next;
+
+	    /* Keep the names of both devices in the property records */
+	    NameRecords(obn, instlist[i][0]->instance.name);
+	    NameRecords(obs, instlist[i][1]->instance.name);
+
+	    /* Keep the topology in the tags (see above).  A group that	*/
+	    /* contains all of the records of a device is always a	*/
+	    /* series group, which can be extended.  Otherwise, start a	*/
+	    /* new group, and put multiple (parallel) records in a	*/
+	    /* group of their own.					*/
+
+	    nclose = count_open_groups(obn, &single, &whole) - 1;
+	    if (!whole) {
+	       add_record_tag(obn, 0, (single) ? "(" : "((");
+	       nclose += (single) ? 1 : 2;
+	    }
+	    count_open_groups(obs, &single, &whole);
+	    if (whole) {
+	       tag = strsave(GetRecordTag(obs) + 1);
+	       SetRecordTag(obs, tag);
+	       FreeString(tag);
+	    }
+	    add_record_tag(obs, nclose, (whole || single) ? "+" : "+(");
+
+	    /* Move property record(s) of the 2nd device to the end of	*/
+	    /* those of the first.					*/
+	    for (obn = obs; obn->next != NULL; obn = obn->next);
+	    obn->next = obp->next;
+	    obp->next = obs;
 
 	    /* If 2nd device appears anywhere else in the series device	*/
 	    /* list, replace it with the 1st device.			*/

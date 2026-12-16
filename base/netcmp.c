@@ -187,24 +187,29 @@ static void PrintElement_List(struct Element *E)
     ob = E->object;
     for (nl = E->nodelist; nl != NULL; nl = nl->next) {
 #if 1
-      Fprintf(stdout, "      %s:  node: %s name: %d pin magic: %lX nodeclassmagic: %lX\n",
-	     ob->name + strlen(ob->instance.name) + 1,
-	     nl->node->object->name,  nl->node->object->node, 
-	     nl->pin_magic, nl->node->nodeclass->magic);
+      Fprintf(stdout, "      %s:  node: %s name: %d pin magic: "
+		"%lX nodeclassmagic: %lX\n",
+		ob->name + strlen(ob->instance.name) + 1,
+		nl->node->object->name,  nl->node->object->node, 
+		nl->pin_magic, nl->node->nodeclass->magic);
 #else
-      Fprintf(stdout, "      %s: %lX  node: %lX num: %d magic: %lX nodeclassmag: %lX\n",
-	     ob->name + strlen(ob->instance.name) + 1,
-	     (long)nl, (long)(nl->node), nl->node->object->node, 
-	     nl->magic, nl->node->nodeclass->magic);
+      Fprintf(stdout, "      %s: %lX  node: %lX num: %d magic: "
+		"%lX nodeclassmag: %lX\n",
+		ob->name + strlen(ob->instance.name) + 1,
+		(long)nl, (long)(nl->node), nl->node->object->node, 
+		nl->magic, nl->node->nodeclass->magic);
 #endif
       ob = ob->next;
     }
   }
 }
 
+/*--------------------------------------------------------------*/
+/* Return a pointer to the name of the pin that a particular 	*/
+/* ElementList element contacts.				*/
+/*--------------------------------------------------------------*/
+
 static char *ElementList_Name(struct ElementList *e)
-/* returns a pointer to the name of the pin that a particular 
-   ElementList element contacts.  */
 {
   struct objlist *ob;
   struct NodeList *nl;
@@ -217,8 +222,6 @@ static char *ElementList_Name(struct ElementList *e)
   }
   return(ob->name);
 }
-
-
 
 static void PrintNode_List(struct Node *N)
 {
@@ -566,6 +569,7 @@ struct FanoutList {
 
 struct FormattedList {
    char *name;
+   int merged;			/* Number of devices merged, or 0 */
    int fanout;
    struct FanoutList *flist;
 };
@@ -609,6 +613,7 @@ struct FormattedList *FormatBadElementFragment(struct Element *E)
   elemlist->flist = (struct FanoutList *)CALLOC(fanout, sizeof(struct FanoutList));
   elemlist->fanout = fanout;
   elemlist->name = E->object->instance.name;
+  elemlist->merged = CountMergedDevices(E->object);
   
   fanout = 0;
   for (nl = E->nodelist; nl != NULL; nl = nl->next) 
@@ -1698,14 +1703,22 @@ void FormatIllegalElementClasses()
 	 if (n < n1) {
 	    estr = elist1[n]->name;
 	    if (*estr == '/') estr++;	// Remove leading slash, if any
-	    output_string_left(ostr, "Instance: %s", estr);
+	    if (elist1[n]->merged)
+	       output_string_left(ostr, "Instance: %s (%d merged)", estr,
+				elist1[n]->merged);
+	    else
+	       output_string_left(ostr, "Instance: %s", estr);
 	 }
 	 else
 	    output_string_left(ostr, "%s", "(no matching instance)");
 	 if (n < n2) {
 	    estr = elist2[n]->name;
 	    if (*estr == '/') estr++;	// Remove leading slash, if any
-	    output_string_right(ostr, "Instance: %s", estr);
+	    if (elist2[n]->merged)
+	       output_string_right(ostr, "Instance: %s (%d merged)", estr,
+				elist2[n]->merged);
+	    else
+	       output_string_right(ostr, "Instance: %s", estr);
 	 }
 	 else
 	    output_string_right(ostr, "%s", "(no matching instance)");
@@ -4265,23 +4278,6 @@ int Iterate(void)
   return(!notdone);
 }
 
-/*--------------------------------------------------------------*/
-/* Combine properties of ob1 starting at property idx1 up to	*/
-/* property (idx1 + run1), where devices match critical series	*/
-/* values and can be combined by summing over the "S" record.	*/
-/*--------------------------------------------------------------*/
-
-int series_optimize(struct objlist *ob1, struct nlist *tp1, int idx1,
-	int run1, int comb)
-{
-   struct objlist *obn;
-   int i;
-
-   obn = ob1;
-   for (i = 0; i < idx1; i++) obn = obn->next;
-   return PropertyOptimize(obn, tp1, run1, TRUE, comb);
-}
-
 typedef struct _propsort {
     double value;   /* Primary sorting value */
     double avalue;  /* Secondary sorting value */
@@ -4295,11 +4291,12 @@ typedef struct _propsort {
 /* Return the relative difference between two property values	*/
 /* of type double, as used for comparing them against a		*/
 /* tolerance:  The difference divided by the average of the	*/
-/* magnitudes, which does not depend on the order of the values.	*/
-/* Equal values (including two values of zero) have zero	*/
-/* difference.  A value of zero compared to a non-zero value	*/
-/* has a difference of 2 (200%), and two values with opposite	*/
-/* signs and the same magnitude have an infinite difference.	*/
+/* magnitudes, which does not depend on the order of the	*/
+/* values. Equal values (including two values of zero) have	*/
+/* zero	difference.  A value of zero compared to a non-zero	*/
+/* value has a difference of 2 (200%), and two values with	*/
+/* opposite signs and the same magnitude have an infinite	*/
+/* difference.							*/
 /*--------------------------------------------------------------*/
 
 static double PropertyDelta(double a, double b)
@@ -4525,70 +4522,7 @@ void series_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
    }
    obp->next = obn;	/* Restore last link */
 
-   // In series runs, all records after the first start with tag "+".
-   // If the tag got moved to the first record, then move it down to
-   // the record that is missing the tag.
-
-   obn = ob1->next;
-   if (!strcmp(obn->instance.props[0].key, "_tag")) {
-      char *tmpkey;
-      struct valuelist *kv2;
-      int l;
-
-      if (!strcmp(obn->instance.props[0].value.string, "+")) {
-	 /* Remove this property tag "+" */
-	 FREE(obn->instance.props[0].key);
-	 FREE(obn->instance.props[0].value.string);
-	 for (p = 0;; p++) {
-	    obn->instance.props[p].key = obn->instance.props[p + 1].key;
-	    obn->instance.props[p].type = obn->instance.props[p + 1].type;
-	    obn->instance.props[p].value = obn->instance.props[p + 1].value;
-	    if (obn->instance.props[p].type == PROP_ENDLIST) break;
-	 }
-	 for (i = 1; i < run; i++) {
-	    obn = obn->next;
-	    if (strcmp(obn->instance.props[0].key, "_tag")) {
-	       for (p = 1;; p++) 
-		  if (obn->instance.props[p].type == PROP_ENDLIST) break;
-
-	       /* Create a new property record to hold all the existing	*/
-	       /* properties plus the tag at the beginning.		*/
-
-	       kv2 = (struct valuelist *)MALLOC((p + 2) * sizeof(struct valuelist));
-	       kv2->key = strsave("_tag");
-	       kv2->type = PROP_STRING;
-	       kv2->value.string = (char *)MALLOC(2);
-	       kv2->value.string[0] = '+';
-	       kv2->value.string[1] = '\0';
-	       for (l = 0; l <= p; l++)
-		  kv2[l + 1] = obn->instance.props[l];
-	       FREE(obn->instance.props);
-	       obn->instance.props = kv2;
-	       break;
-	    }
-	 }
-      }
-   }
-
    FREE(proplist);
-}
-
-/*--------------------------------------------------------------*/
-/* Combine properties of ob1 starting at property idx1 up to	*/
-/* property (idx1 + run1), where devices match critical 	*/
-/* parallel values and can be combined by summing over the "M"	*/
-/* record.							*/
-/*--------------------------------------------------------------*/
-
-int parallel_optimize(struct objlist *ob1, struct nlist *tp1, int idx1,
-	int run1, int comb)
-{
-   struct objlist *obn;
-   int i;
-
-   obn = ob1;
-   for (i = 0; i < idx1; i++) obn = obn->next;
-   return PropertyOptimize(obn, tp1, run1, FALSE, comb);
 }
 
 /*--------------------------------------------------------------*/
@@ -4735,347 +4669,6 @@ void parallel_sort(struct objlist *ob1, struct nlist *tp1, int idx1, int run)
 }
 
 /*--------------------------------------------------------------*/
-/* Return TRUE if the network string "s" (see			*/
-/* PropertySortAndCombine()) represents a simple parallel run	*/
-/* ("DDD") or a simple series run ("D+D+D").  Only the members	*/
-/* of such a run are interchangeable.  Mixed networks are left	*/
-/* to the normal reduction.					*/
-/*--------------------------------------------------------------*/
-
-static int simple_run(const char *s)
-{
-   int series;
-
-   if (*s++ != 'D') return FALSE;
-   series = (*s == '+');
-   while (*s) {
-      if (series && (*s++ != '+')) return FALSE;
-      if (*s++ != 'D') return FALSE;
-   }
-   return TRUE;
-}
-
-/* Forward declaration (match_run() is defined after PropertyCheckMismatch()) */
-
-static int match_run(struct objlist *, struct nlist *, struct Element *,
-		struct objlist *, struct nlist *, struct Element *, int);
-
-/*--------------------------------------------------------------*/
-/* Attempt to match two property lists representing series/	*/
-/* parallel combinations of devices.  Where the number of 	*/
-/* devices is not equal, try to reduce the one with more	*/
-/* devices to match.  If there are the same number of parallel	*/
-/* or series devices, check if they match better by swapping.	*/
-/* The goal is to get two property lists that can be checked by	*/
-/* 1-to-1 matching in PropertyMatch().				*/
-/*								*/
-/* Return TRUE only if the property records were all matched	*/
-/* one-to-one (see match_run()), in which case nothing more	*/
-/* needs to be checked.  On FALSE, the caller must check the	*/
-/* property records remaining after reduction.			*/
-/*--------------------------------------------------------------*/
-
-static int PropertySortAndCombine(struct objlist *pre1, struct nlist *tp1,
-		struct objlist *pre2, struct nlist *tp2,
-		struct Element *E1, struct Element *E2)
-{
-   struct objlist *obn, *obp;
-   struct objlist *ob1, *ob2;
-
-   int p, n;
-   int run, cnt, idx1, idx2, max1, max2;
-   int icount1, icount2, changed, result;
-   char *netwk1, *netwk2;
-   char *c1, *c2;
-   struct valuelist *vl;
-   int iterations = 0;
-
-   ob1 = pre1->next;
-   ob2 = pre2->next;
-
-   changed = 1;
-   while (changed) {
-      iterations++;
-      changed = 0;
-
-      /* Remove group tags if they no longer contain series devices */
-      while (remove_group_tags(pre1));
-      while (remove_group_tags(pre2));
-
-      // How many property records are there?
-      // If there is only one property record in each instance then
-      // there is nothing to be sorted.
-      icount1 = 0;
-      for (obn = ob1; obn && obn->type == PROPERTY; obn = obn->next) icount1++;
-      icount2 = 0;
-      for (obn = ob2; obn && obn->type == PROPERTY; obn = obn->next) icount2++;
-      if (icount1 < 2 && icount2 < 2) {
-	 /* Printf("Networks have been reduced to 1 device each; "
-			"optimization done.\n"); */
-	 return FALSE;
-      }
-
-      // Construct a string of characters representing the networks
-      // of the two devices.  First determine the size of each, then
-      // allocate and fill.
-
-      n = 1;
-      for (obn = ob1; obn && obn->type == PROPERTY; obn = obn->next) {
-         n++;
-         for (p = 0;; p++) {
-	    vl = &(obn->instance.props[p]);
-	    if (vl->type == PROP_ENDLIST) break;
-	    if (vl->key == NULL) continue;
-            if (!strcmp(vl->key, "_tag")) n += strlen(vl->value.string);
-         }
-      }
-      netwk1 = (char *)MALLOC(n);
-      netwk1[0] = '\0';
-      for (obn = ob1; obn && obn->type == PROPERTY; obn = obn->next) {
-         for (p = 0;; p++) {
-	    vl = &(obn->instance.props[p]);
-	    if (vl->type == PROP_ENDLIST) break;
-	    if (vl->key == NULL) continue;
-            if (!strcmp(vl->key, "_tag")) strcat(netwk1, vl->value.string);
-         }
-         strcat(netwk1, "D");
-      }
-      n = 1;
-      for (obn = ob2; obn && obn->type == PROPERTY; obn = obn->next) {
-         n++;
-         for (p = 0;; p++) {
-	    vl = &(obn->instance.props[p]);
-	    if (vl->type == PROP_ENDLIST) break;
-	    if (vl->key == NULL) continue;
-            if (!strcmp(vl->key, "_tag")) n += strlen(vl->value.string);
-         }
-      }
-      netwk2 = (char *)MALLOC(n);
-      netwk2[0] = '\0';
-      for (obn = ob2; obn && obn->type == PROPERTY; obn = obn->next) {
-         for (p = 0;; p++) {
-	    vl = &(obn->instance.props[p]);
-	    if (vl->type == PROP_ENDLIST) break;
-	    if (vl->key == NULL) continue;
-            if (!strcmp(vl->key, "_tag")) strcat(netwk2, vl->value.string);
-         }
-         strcat(netwk2, "D");
-      }
-
-      /* Printf("Diagnostic: network1 is \"%s\"  "
-      		"network2 is \"%s\"\n", netwk1, netwk2); */
-
-      /* A tolerance interval can overlap several others, so sorting	*/
-      /* each side independently cannot always pair compatible	*/
-      /* records.  For simple parallel or series runs of the same	*/
-      /* size, try the actual property checks before any (lossy)	*/
-      /* combination of records.					*/
-
-      if ((icount1 == icount2) && !strcmp(netwk1, netwk2) &&
-		simple_run(netwk1) &&
-		match_run(ob1, tp1, E1, ob2, tp2, E2, icount1)) {
-	 FREE(netwk1);
-	 FREE(netwk2);
-	 return TRUE;
-      }
-
-      /* Method to resolve any network to the largest solution that	   */
-      /* matches both sides.  Use the netwk1, netwk2 strings to determine  */
-      /* and manage the topology.  Note that at this point devices have	   */
-      /* already been combined if all critical properties match, so any	   */
-      /* parallel devices remaining are not considered mergeable unless as */
-      /* a last resort.  Devices also need to be checked for swapping.	   */
-      /* So the steps are:					   	   */
-      /* 1) Find parallel devices with more elements in one circuit than   */
-      /*    in the other.  If non-summing parameters of interest match,	   */
-      /*    then merge all devices that can be merged until both sides	   */
-      /*    have the same number of devices.				   */
-      /* 2) Find series devices that have more elements in one circuit	   */
-      /*    than in the other.  If non-summing parameters of interest	   */
-      /*    match, then merge all devices that can be merged until	   */
-      /*    both sides have the same number of devices.			   */
-      /* 3) Find parallel devices that have the same number in both 	   */
-      /*    circuits.  Check if critical parameters match between the 	   */
-      /*    circuits.  If not, check if swapping devices in circuit1	   */
-      /*    makes a better match to circuit2.			  	   */
-      /* 4) Find series devices that have the same number in both 	   */
-      /*    circuits.  Check if critical parameters match between the 	   */
-      /*    circuits.  If not, check if swapping devices in circuit1	   */
-      /*    makes a better match to circuit2.			  	   */
-
-      /* Case 1:  Parallel devices with more elements in one circuit	*/
-
-      /* Find the largest group of parallel devices in circuit1 */
-      run = 0;
-      cnt = 0;
-      idx1 = 0;
-      max1 = 0;
-      for (c1 = netwk1; ; c1++) {
-         if (*c1 == 'D') {
-	    run++;
-	    cnt++;
-         }
-         else {
-            if (run > max1) {
-               max1 = run;
-	       idx1 = cnt - run;
-            }
-            run = 0;
-         }
-         if (*c1 == '\0') break;
-      }
-
-      /* Find the largest group of parallel devices in circuit2 */
-      run = 0;
-      cnt = 0;
-      idx2 = 0;
-      max2 = 0;
-      for (c2 = netwk2; ; c2++) {
-         if (*c2 == 'D') {
- 	    run++;
-	    cnt++;
-         }
-         else {
-            if (run > max2) {
-               max2 = run;
-	       idx2 = cnt - run;
-            }
-            run = 0;
-         }
-         if (*c2 == '\0') break;
-      }
-
-      // if (max1 != max2)
-      //    Printf("Circuit 1 has %d devices in parallel while circuit 2 has %d\n",
-      //		(max1 == 1) ? 0 : max1, (max2 == 1) ? 0 : max2);
-
-      if (max1 > 1) {
-	 result = parallel_optimize(ob1, tp1, idx1, max1, FALSE);
-	 if (result > 0) changed += result;
-	 else if ((result < 0) && (max1 > max2))
-	    changed += series_optimize(ob1, tp1, idx1, max1, TRUE);
-      }
-    
-      if (max2 > 1) {
-	 result = parallel_optimize(ob2, tp2, idx2, max2, FALSE);
-	 if (result > 0) changed += result;
-	 else if ((result < 0) && (max2 > max1))
-	    changed += series_optimize(ob2, tp2, idx2, max2, TRUE);
-      }
-
-      if (changed > 0) {
-         FREE(netwk1);
-         FREE(netwk2);
-         continue;
-      }
-
-      if (max1 > 1) {
-	 parallel_sort(pre1, tp1, idx1, max1);
-         /* Re-link first property, because it may have been moved */
-         ob1 = pre1->next;
-      }
-      if (max2 > 1) {
-	 parallel_sort(pre2, tp2, idx2, max2);
-         /* Re-link first property, because it may have been moved */
-	 ob2 = pre2->next;
-      }
-
-      /* Case 2:  Series devices with more elements in one circuit */
-
-      /* Find the largest group of series devices in circuit1 */
-      run = 0;
-      cnt = 0;
-      idx1 = 0;
-      max1 = 0;
-      for (c1 = netwk1; ; c1++) {
-         if (*c1 == 'D') {
-            if (run == 0) run++;
-	    cnt++;
-	    if (*(c1 + 1) == '+' && *(c1 + 2) == 'D') {
-	       run++;
-               c1++;
-	    }
-         }
-         else {
-            if (run > max1) {
-               max1 = run;
-	       idx1 = cnt - run;
-            }
-            run = 0;
-         }
-         if (*c1 == '\0') break;
-      }
-
-      /* Find the largest group of series devices in circuit2 */
-      run = 0;
-      cnt = 0;
-      idx2 = 0;
-      max2 = 0;
-      for (c2 = netwk2; ; c2++) {
-         if (*c2 == 'D') {
-            if (run == 0) run++;
-	    cnt++;
-	    if (*(c2 + 1) == '+' && *(c2 + 2) == 'D') {
-	       run++;
-               c2++;
-	    }
-         }
-         else {
-            if (run > max2) {
-               max2 = run;
-	       idx2 = cnt - run;
-            }
-            run = 0;
-         }
-         if (*c2 == '\0') break;
-      }
-
-      // if (max1 != max2)
-      //    Printf("Circuit 1 has %d devices in series while circuit 2 has %d\n",
-      //		(max1 == 1) ? 0 : max1, (max2 == 1) ? 0 : max2);
-
-      if (max1 > 1) {
-	 result = series_optimize(ob1, tp1, idx1, max1, FALSE);
-	 if (result > 0) changed += result;
-	 else if ((result < 0) && (max1 > max2))
-	    changed += parallel_optimize(ob1, tp1, idx1, max1, TRUE);
-      }
-      if (max2 > 1) {
-	 result = series_optimize(ob2, tp2, idx2, max2, FALSE);
-	 if (result > 0) changed += result;
-	 else if ((result < 0) && (max2 > max1))
-	    changed += parallel_optimize(ob2, tp2, idx2, max2, TRUE);
-      }
-
-      if (changed > 0) {
-
-         FREE(netwk1);
-         FREE(netwk2);
-         continue;
-      }
-
-      if (max1 > 1) {
-         /* Re-link first property, because it may have been moved */
-	 series_sort(pre1, tp1, idx1, max1);
-         ob1 = pre1->next;
-      }
-      if (max2 > 1) {
-         /* Re-link first property, because it may have been moved */
-         series_sort(pre2, tp2, idx2, max2);
-         ob2 = pre2->next;
-      }
-
-      FREE(netwk1);
-      FREE(netwk2);
-
-      /* Continue looping until there are no further changes to be made */
-   }
-   if (iterations > 1)
-      Printf("No more changes can be made to series/parallel networks.\n");
-   return FALSE;
-}
-
-/*--------------------------------------------------------------*/
 /* "ob" points to the first property record of an object	*/
 /* instance.  Check if there are multiple property records.  If	*/
 /* so, group them by same properties of interest, order them by	*/
@@ -5094,9 +4687,62 @@ typedef struct _proplink {
    proplinkptr next;
 } proplink;
 
+/* Used by PropertyOptimize() to join the instance names of property	*/
+/* records that are combined.  The names are linked by index and copied	*/
+/* only once, as there can be a large number of records.		*/
+
+struct record_link {
+   struct objlist *rec;		/* Property record */
+   int head;			/* 1st record in list of names, or -1 */
+   int last;			/* Last record in list of names */
+   int next;			/* Next record in the same list, or -1 */
+};
+
+/* Move the names from record "from" to record "to" */
+
+static void link_names(struct record_link *rlink, int to, int from)
+{
+   if (rlink[from].head < 0) return;
+   if (rlink[to].head < 0)
+      rlink[to].head = rlink[from].head;
+   else
+      rlink[rlink[to].last].next = rlink[from].head;
+   rlink[to].last = rlink[from].last;
+   rlink[from].head = -1;
+}
+
+/* Copy all linked names into the records that now stand for them */
+
+static void join_names(struct record_link *rlink, int run)
+{
+   int i, j, len;
+   char *newname, *dptr;
+
+   for (i = 0; i < run; i++) {
+      j = rlink[i].head;
+      if ((j < 0) || (rlink[j].next < 0)) continue;
+
+      len = 0;
+      for (; j >= 0; j = rlink[j].next)
+	 if (IsRecordNamed(rlink[j].rec)) len += strlen(rlink[j].rec->name) + 1;
+      if (len == 0) continue;
+
+      newname = dptr = (char *)MALLOC(len);
+      for (j = rlink[i].head; j >= 0; j = rlink[j].next) {
+	 if (!IsRecordNamed(rlink[j].rec)) continue;
+	 if (dptr != newname) *dptr++ = PROP_NAME_SEP;
+	 strcpy(dptr, rlink[j].rec->name);
+	 dptr += strlen(dptr);
+      }
+      FreeString(rlink[i].rec->name);
+      rlink[i].rec->name = newname;
+   }
+}
+
 int PropertyOptimize(struct objlist *ob, struct nlist *tp, int run, int series,
 	int comb)
 {
+   struct record_link *rlink;
    struct objlist *ob2, *obt;
    struct property *kl, *m_rec, **plist;
    unsigned char **clist;
@@ -5217,10 +4863,25 @@ int PropertyOptimize(struct objlist *ob, struct nlist *tp, int run, int series,
       }
    }
 
+   // Keep track of the names of devices in records that are combined.
+   rlink = (struct record_link *)CALLOC(run, sizeof(struct record_link));
+   for (i = 0, ob2 = ob; i < run; i++, ob2 = ob2->next) {
+      rlink[i].rec = ob2;
+      rlink[i].head = rlink[i].last = i;
+      rlink[i].next = -1;
+   }
+
    // Now combine records with same properties by summing M (S).
    if (comb == FALSE) {
       for (i = 0; i < run - 1; i++) {
 	 int nr_empty = 0;
+
+	 // Ignore a record that was already combined with another one.
+	 // Other records may be within tolerance of it but not of the
+	 // record that it was combined with.
+	 if ((i > 0) && (vlist[0][i] != NULL) && (vlist[0][i]->value.ival == 0))
+	    continue;
+
 	 for (j = i + 1; j < run; j++) {
 	    pmatch = 0;
 	    for (p = 1; p < pcount; p++) {
@@ -5352,10 +5013,12 @@ int PropertyOptimize(struct objlist *ob, struct nlist *tp, int run, int series,
 	       if (vlist[0][j] == NULL) {
 		  vlist[0][j] = &nullvl;	// Mark this position
 		  vlist[0][i]->value.ival++;
+		  link_names(rlink, i, j);
 	       }
 	       else if (vlist[0][j]->value.ival > 0) {
 		  vlist[0][i]->value.ival += vlist[0][j]->value.ival;
 		  vlist[0][j]->value.ival = 0;
+		  link_names(rlink, i, j);
 	       }
 	       else
 		  nr_empty++;
@@ -5475,6 +5138,9 @@ int PropertyOptimize(struct objlist *ob, struct nlist *tp, int run, int series,
 		ctype = clist[p][i];
 		cvlp = cvl[p];
 
+		if (ctype & (MERGE_S_ADD | MERGE_P_ADD | MERGE_S_PAR | MERGE_P_PAR))
+		    link_names(rlink, cidx, i);
+
 		if (ctype & (MERGE_S_ADD | MERGE_P_ADD)) {
 		    if (!vlist[0][i]) {
 			/* Create an entry with M = 0 to force removal */
@@ -5538,6 +5204,9 @@ int PropertyOptimize(struct objlist *ob, struct nlist *tp, int run, int series,
       FREE(cvl);
    }
 
+   join_names(rlink, run);
+   FREE(rlink);
+
    // Remove entries with M (S) = 0
    ob2 = ob;
    for (i = 1; i < run; i++) {
@@ -5569,27 +5238,6 @@ cleanup:
 }
 
 #ifdef TCL_NETGEN
-
-/*--------------------------------------------------------------*/
-/* Property list starts with a pair of instance names, followed	*/
-/* by a list of corresponding but mismatched properties.	*/
-/*--------------------------------------------------------------*/
-
-Tcl_Obj *NewPropertyList(char *inst1, char *inst2)
-{
-   Tcl_Obj *proplist;
-   Tcl_Obj *mpair, *instobj;
-
-   mpair = Tcl_NewListObj(0, NULL);
-   instobj = Tcl_NewStringObj(inst1, -1);
-   Tcl_ListObjAppendElement(netgeninterp, mpair, instobj);
-   instobj = Tcl_NewStringObj(inst2, -1);
-   Tcl_ListObjAppendElement(netgeninterp, mpair, instobj);
-
-   proplist = Tcl_NewListObj(0, NULL);
-   Tcl_ListObjAppendElement(netgeninterp, proplist, mpair);
-   return proplist;
-}
 
 /*--------------------------------------------------------------*/
 /* Generate a Tcl list entry for a property mismatching pair	*/
@@ -5642,6 +5290,246 @@ Tcl_Obj *PropertyList(struct valuelist *vl1, struct valuelist *vl2)
    Tcl_ListObjAppendElement(netgeninterp, mpair, mobj);
    return mpair;
 }
+#endif
+
+/*--------------------------------------------------------------*/
+/* Compare two strings for qsort(), comparing numbers within	*/
+/* them by value (e.g., "M2" is before "M10").			*/
+/*--------------------------------------------------------------*/
+
+static int name_cmp(const void *a, const void *b)
+{
+   const char *s1 = *(char * const *)a;
+   const char *s2 = *(char * const *)b;
+   int len1, len2, result;
+
+   while (*s1 && *s2) {
+      if (isdigit((unsigned char)*s1) && isdigit((unsigned char)*s2)) {
+	 while (*s1 == '0') s1++;
+	 while (*s2 == '0') s2++;
+	 for (len1 = 0; isdigit((unsigned char)s1[len1]); len1++);
+	 for (len2 = 0; isdigit((unsigned char)s2[len2]); len2++);
+	 if (len1 != len2) return len1 - len2;
+	 if ((result = strncmp(s1, s2, len1)) != 0) return result;
+	 s1 += len1;
+	 s2 += len2;
+      }
+      else {
+	 if (*s1 != *s2) break;
+	 s1++;
+	 s2++;
+      }
+   }
+   return (int)(unsigned char)*s1 - (int)(unsigned char)*s2;
+}
+
+/*--------------------------------------------------------------*/
+/* Return a sorted array of the names of the devices that	*/
+/* property record "ob" stands for, and the number of names in	*/
+/* "count".  Return NULL if the record has no names (because	*/
+/* the device was not merged).  Use free_names() to free it.	*/
+/*--------------------------------------------------------------*/
+
+static char **get_names(struct objlist *ob, int *count)
+{
+   char **names, *sptr, *eptr;
+   int i, n;
+
+   n = ((ob == NULL) || (ob->type != PROPERTY)) ? 0 : CountRecordNames(ob);
+   *count = n;
+   if (n == 0) return NULL;
+
+   /* The last entry is the string that the others point into */
+   names = (char **)MALLOC((n + 1) * sizeof(char *));
+   names[n] = sptr = strsave(ob->name);
+   for (i = 0; i < n; i++) {
+      /* Remove leading slash, if any */
+      names[i] = (*sptr == '/') ? sptr + 1 : sptr;
+      if ((eptr = strchr(sptr, PROP_NAME_SEP)) != NULL) {
+	 *eptr = '\0';
+	 sptr = eptr + 1;
+      }
+   }
+   qsort(names, n, sizeof(char *), name_cmp);
+   return names;
+}
+
+static void free_names(char **names, int count)
+{
+   if (names == NULL) return;
+   FreeString(names[count]);
+   FREE(names);
+}
+
+/*--------------------------------------------------------------*/
+/* Return the index in "names" of the name to print for a	*/
+/* property record.  This is the name of the instance that the	*/
+/* devices were merged into ("inst") if it is one of them.	*/
+/*--------------------------------------------------------------*/
+
+static int main_name(char **names, int count, char *inst)
+{
+   int i;
+
+   for (i = 0; i < count; i++)
+      if (!strcmp(names[i], inst)) return i;
+   return 0;
+}
+
+/*--------------------------------------------------------------*/
+/* Return a copy of the name to print for property record "ob"	*/
+/* of instance "inst".						*/
+/*--------------------------------------------------------------*/
+
+static char *record_name(struct objlist *ob, char *inst)
+{
+   char **names, *result;
+   int count;
+
+   names = get_names(ob, &count);
+   result = strsave((names) ? names[main_name(names, count, inst)] : inst);
+   free_names(names, count);
+   return result;
+}
+
+/*--------------------------------------------------------------*/
+/* If property record "ob" of instance "inst" stands for more	*/
+/* than one device, then print the names of the devices.  Print	*/
+/* only the first few if there are many.			*/
+/*--------------------------------------------------------------*/
+
+#define MAX_MERGED_NAMES 8
+
+static void print_merged(int cidx, struct objlist *ob, char *inst)
+{
+   char **names, *cptr;
+   int i, count, plen;
+
+   names = get_names(ob, &count);
+   if (count > 1) {
+      /* Print the device model name (up to the last colon) only once */
+      cptr = strrchr(names[0], ':');
+      plen = (cptr == NULL) ? 0 : (int)(cptr - names[0]) + 1;
+      for (i = 1; i < count; i++)
+	 if (strncmp(names[i], names[0], plen)) plen = 0;
+
+      Fprintf(stdout, " circuit%d %s is %d merged devices: ", cidx,
+		names[main_name(names, count, inst)], count);
+      for (i = 0; (i < count) && (i < MAX_MERGED_NAMES); i++)
+	 Fprintf(stdout, "%s%s", (i == 0) ? "" : ", ", names[i] + plen);
+      if (count > MAX_MERGED_NAMES)
+	 Fprintf(stdout, ", and %d more", count - MAX_MERGED_NAMES);
+      Fprintf(stdout, "\n");
+   }
+   free_names(names, count);
+}
+
+/*--------------------------------------------------------------*/
+/* Print the names of the devices being compared, ahead of the	*/
+/* list of mismatched properties.  If "first" is FALSE, then	*/
+/* the names of any merged devices have already been printed.	*/
+/*--------------------------------------------------------------*/
+
+static void print_instances(struct objlist *ob1, char *inst1,
+	struct objlist *ob2, char *inst2, int first)
+{
+   char *name1, *name2;
+
+   name1 = record_name(ob1, inst1);
+   name2 = record_name(ob2, inst2);
+   Fprintf(stdout, "%s vs. %s:\n", name1, name2);
+   FreeString(name1);
+   FreeString(name2);
+
+   if (first) {
+      print_merged(1, ob1, inst1);
+      print_merged(2, ob2, inst2);
+   }
+}
+
+#ifdef TCL_NETGEN
+
+/*--------------------------------------------------------------*/
+/* Property list starts with a pair of instance names, followed	*/
+/* by a list of corresponding but mismatched properties.  The	*/
+/* names are those of the devices that property records "ob1"	*/
+/* and "ob2" came from (see record_name()).			*/
+/*--------------------------------------------------------------*/
+
+Tcl_Obj *NewPropertyList(struct objlist *ob1, char *inst1,
+	struct objlist *ob2, char *inst2)
+{
+   Tcl_Obj *proplist;
+   Tcl_Obj *mpair, *instobj;
+   char *name;
+
+   mpair = Tcl_NewListObj(0, NULL);
+   name = record_name(ob1, inst1);
+   instobj = Tcl_NewStringObj(name, -1);
+   Tcl_ListObjAppendElement(netgeninterp, mpair, instobj);
+   FreeString(name);
+   name = record_name(ob2, inst2);
+   instobj = Tcl_NewStringObj(name, -1);
+   Tcl_ListObjAppendElement(netgeninterp, mpair, instobj);
+   FreeString(name);
+
+   proplist = Tcl_NewListObj(0, NULL);
+   Tcl_ListObjAppendElement(netgeninterp, proplist, mpair);
+   return proplist;
+}
+
+/*--------------------------------------------------------------*/
+/* Return a Tcl list of the merged devices in a circuit.  Each	*/
+/* entry is the name of the instance that the devices were	*/
+/* merged into, and a list with one entry per property record,	*/
+/* which is the list of names of devices that the record stands	*/
+/* for (more than one if their properties were combined).	*/
+/*--------------------------------------------------------------*/
+
+static Tcl_Obj *MergedDeviceList(struct nlist *tc)
+{
+   struct objlist *ob, *pob;
+   Tcl_Obj *clist, *dlist, *rlist, *nlist;
+   char **names, *inst;
+   int i, count;
+
+   clist = Tcl_NewListObj(0, NULL);
+   for (ob = (tc == NULL) ? NULL : tc->cell; ob != NULL; ob = ob->next) {
+      if ((ob->type != FIRSTPIN) || (CountMergedDevices(ob) == 0)) continue;
+
+      rlist = Tcl_NewListObj(0, NULL);
+      for (pob = ob->next; pob && (pob->type > FIRSTPIN); pob = pob->next);
+      for (; pob && (pob->type == PROPERTY); pob = pob->next) {
+	 if ((names = get_names(pob, &count)) == NULL) continue;
+	 nlist = Tcl_NewListObj(0, NULL);
+	 for (i = 0; i < count; i++)
+	    Tcl_ListObjAppendElement(netgeninterp, nlist,
+			Tcl_NewStringObj(names[i], -1));
+	 Tcl_ListObjAppendElement(netgeninterp, rlist, nlist);
+	 free_names(names, count);
+      }
+      inst = ob->instance.name;
+      if (*inst == '/') inst++;		// Remove leading slash, if any
+      dlist = Tcl_NewListObj(0, NULL);
+      Tcl_ListObjAppendElement(netgeninterp, dlist, Tcl_NewStringObj(inst, -1));
+      Tcl_ListObjAppendElement(netgeninterp, dlist, rlist);
+      Tcl_ListObjAppendElement(netgeninterp, clist, dlist);
+   }
+   return clist;
+}
+
+/* Return the list of merged devices in both circuits being compared */
+
+Tcl_Obj *ListMergedDevices(void)
+{
+   Tcl_Obj *mlist;
+
+   mlist = Tcl_NewListObj(0, NULL);
+   Tcl_ListObjAppendElement(netgeninterp, mlist, MergedDeviceList(Circuit1));
+   Tcl_ListObjAppendElement(netgeninterp, mlist, MergedDeviceList(Circuit2));
+   return mlist;
+}
+
 #endif
 
 /*--------------------------------------------------------------*/
@@ -5741,7 +5629,7 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
 
 	          /* No match */
 	          if (do_print) {
-	             Fprintf(stdout, "%s vs. %s:\n", inst1, inst2);
+	             print_instances(tp1, inst1, tp2, inst2, mismatches == 0);
 	             Fprintf(stdout, "Property %s in circuit2 has no matching "
 				"property in circuit1\n",  vl2->key);
 	          }
@@ -5846,7 +5734,7 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
          /* in vl2, so mark this as a missing property error.	*/
 
          if (do_print) {
-	    Fprintf(stdout, "%s vs. %s:\n", inst1, inst2);
+	    print_instances(tp1, inst1, tp2, inst2, mismatches == 0);
 	    Fprintf(stdout, "Property %s in circuit1 has no matching "
 			"property in circuit2\n",  vl1key);
 	 }
@@ -5916,7 +5804,7 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
       if (vl1->type != vl2->type) {
 	 if (do_print && (vl1->type != vl2->type)) {
 	    if (mismatches == 0)
-		Fprintf(stdout, "%s vs. %s:\n", inst1, inst2);
+		print_instances(tp1, inst1, tp2, inst2, mismatches == 0);
 
 	    Fprintf(stdout, " %s circuit1: ", kl1->key);
 	    switch (vl1->type) {
@@ -5982,7 +5870,7 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
 	    if (pd > dslop) {
 	       if (do_print) {
 		  if (mismatches == 0)
-		     Fprintf(stdout, "%s vs. %s:\n", inst1, inst2);
+		     print_instances(tp1, inst1, tp2, inst2, mismatches == 0);
 		  Fprintf(stdout, " %s circuit1: %g   circuit2: %g   ",
 				kl1->key, dval1, dval2);
 		  /* "delta" is the symmetric relative difference used	*/
@@ -6019,7 +5907,7 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
 	    if (abs(ival1 - ival2) > islop) {
 	       if (do_print) {
 		  if (mismatches == 0)
-		     Fprintf(stdout, "%s vs. %s:\n", inst1, inst2);
+		     print_instances(tp1, inst1, tp2, inst2, mismatches == 0);
 		  Fprintf(stdout, " %s circuit1: %d   circuit2: %d   ",
 				kl1->key, ival1, ival2);
 		  if (ival1 > 0 && ival2 > 0)
@@ -6050,7 +5938,7 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
 	       if (!(*matchfunc)(vl1->value.string, vl2->value.string)) {
 		  if (do_print) {
 		     if (mismatches == 0)
-		        Fprintf(stdout, "%s vs. %s:\n", inst1, inst2);
+		        print_instances(tp1, inst1, tp2, inst2, mismatches == 0);
 		     Fprintf(stdout, " %s circuit1: \"%s\"   "
 				"circuit2: \"%s\"   (exact match req'd)\n",
 				kl1->key, vl1->value.string,
@@ -6070,7 +5958,7 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
 	       if (strncasecmp(vl1->value.string, vl2->value.string, islop)) {
 		  if (do_print) {
 		     if (mismatches == 0)
-		        Fprintf(stdout, "%s vs. %s:\n", inst1, inst2);
+		        print_instances(tp1, inst1, tp2, inst2, mismatches == 0);
 		     Fprintf(stdout,  " %s circuit1: \"%s\"   "
 				"circuit2: \"%s\"   (check to %d chars.)\n",
 		      		kl1->key, vl1->value.string,
@@ -6115,87 +6003,756 @@ PropertyCheckMismatch(struct objlist *tp1, struct nlist *tc1,
 
 }
 
-/* Structure used by match_run() */
+/*--------------------------------------------------------------*/
+/* A network of devices merged in series and parallel, as read	*/
+/* from the tags of the property records (see GetRecordTag()).	*/
+/* Each member of a group is either a single device or a group	*/
+/* of the other type, so there is only one way to describe a	*/
+/* network other than the order of the members.			*/
+/*--------------------------------------------------------------*/
 
-struct run_pair {
-   struct objlist *left;	/* Property record in circuit 1 */
-   struct objlist *right;	/* Property record in circuit 2 */
-   int left_to_right;		/* Partner of left record, or -1 */
-   int right_to_left;		/* Partner of right record, or -1 */
-   int from_left;		/* Left record that reached right record */
-   int seen;			/* Root search that reached right record */
-   int queue;			/* Search queue (of left records) */
+#define DEVICE	 'D'
+#define PARALLEL 'P'
+#define SERIES	 'S'
+
+struct netgroup {
+   char type;			/* DEVICE, PARALLEL, or SERIES */
+   struct objlist *rec;		/* Property record (DEVICE only) */
+   struct netgroup **member;	/* Array of members of the group */
+   int count;			/* Number of members */
+   int size;			/* Total number of devices */
 };
 
+/* Position of the parser */
+
+struct netparse {
+   struct objlist *rec;		/* Property record */
+   char *tag;			/* Position in tag of the record */
+};
+
+static struct netgroup *new_group(char type, struct objlist *rec)
+{
+   struct netgroup *ng;
+
+   ng = (struct netgroup *)CALLOC(1, sizeof(struct netgroup));
+   ng->type = type;
+   ng->rec = rec;
+   ng->size = (type == DEVICE) ? 1 : 0;
+   return ng;
+}
+
+static void free_group(struct netgroup *ng)
+{
+   int i;
+
+   if (ng == NULL) return;
+   for (i = 0; i < ng->count; i++) free_group(ng->member[i]);
+   if (ng->member) FREE(ng->member);
+   FREE(ng);
+}
+
+/* Add a member to a group.  If the member is a group of the same type,	*/
+/* then add the members of that group instead.				*/
+
+static void add_member(struct netgroup *ng, struct netgroup *member)
+{
+   struct netgroup **newlist;
+   int i;
+
+   if (member == NULL) return;
+   if (member->type == ng->type) {
+      for (i = 0; i < member->count; i++) add_member(ng, member->member[i]);
+      member->count = 0;
+      free_group(member);
+      return;
+   }
+   /* The array is full whenever the count is a power of two */
+   if ((ng->count & (ng->count - 1)) == 0) {
+      newlist = (struct netgroup **)MALLOC(((ng->count == 0) ? 1 :
+			2 * ng->count) * sizeof(struct netgroup *));
+      for (i = 0; i < ng->count; i++) newlist[i] = ng->member[i];
+      if (ng->member) FREE(ng->member);
+      ng->member = newlist;
+   }
+   ng->member[ng->count++] = member;
+   ng->size += member->size;
+}
+
+/* Replace a group that has only one member by the member */
+
+static struct netgroup *simplify_group(struct netgroup *ng)
+{
+   struct netgroup *member = NULL;
+
+   if (ng->count > 1) return ng;
+   if (ng->count == 1) member = ng->member[0];
+   ng->count = 0;
+   free_group(ng);
+   return member;
+}
+
+/* Return the next tag character, or DEVICE, or 0 at the end */
+
+static char next_token(struct netparse *np)
+{
+   if ((np->rec == NULL) || (np->rec->type != PROPERTY)) return (char)0;
+   return (*np->tag != '\0') ? *np->tag : DEVICE;
+}
+
+/* Read up to the end of a group */
+
+static struct netgroup *parse_group(struct netparse *np)
+{
+   struct netgroup *series, *parallel;
+   char token;
+
+   series = new_group(SERIES, NULL);
+   do {
+      parallel = new_group(PARALLEL, NULL);
+      while (1) {
+	 token = next_token(np);
+	 if (token == '(') {
+	    np->tag++;
+	    add_member(parallel, parse_group(np));
+	    if (next_token(np) == ')') np->tag++;
+	 }
+	 else if (token == DEVICE) {
+	    add_member(parallel, new_group(DEVICE, np->rec));
+	    np->rec = np->rec->next;
+	    if (np->rec && (np->rec->type == PROPERTY))
+	       np->tag = GetRecordTag(np->rec);
+	 }
+	 else break;
+      }
+      add_member(series, simplify_group(parallel));
+      if (token == '+') np->tag++;
+   } while (token == '+');
+
+   return simplify_group(series);
+}
+
 /*--------------------------------------------------------------*/
-/* Find a one-to-one pairing of the "n" property records	*/
-/* starting at "a" (circuit 1) with the "n" property records	*/
-/* starting at "b" (circuit 2), using the normal property	*/
-/* checks (PropertyCheckMismatch()), including the tolerances.	*/
-/* This applies only to a simple series or parallel run, in	*/
-/* which the records are interchangeable.			*/
+/* Compare the structure of two networks, not including the	*/
+/* properties of the devices.  Return 0 if they are the same.	*/
+/* The members of each group must be in the order set by	*/
+/* order_group().						*/
+/*--------------------------------------------------------------*/
+
+static int compare_structure(struct netgroup *a, struct netgroup *b)
+{
+   int i, result;
+
+   if (a->size != b->size) return (a->size < b->size) ? -1 : 1;
+   if (a->type != b->type) return (a->type < b->type) ? -1 : 1;
+   if (a->count != b->count) return (a->count < b->count) ? -1 : 1;
+   if (a->count == a->size) return 0;		/* Devices only */
+   for (i = 0; i < a->count; i++)
+      if ((result = compare_structure(a->member[i], b->member[i])) != 0)
+	 return result;
+   return 0;
+}
+
+/* Sorting routine for order_group() */
+
+struct grouporder {
+   struct netgroup *ng;
+   int idx;
+};
+
+static int compare_member(const void *p1, const void *p2)
+{
+   struct grouporder *g1 = (struct grouporder *)p1;
+   struct grouporder *g2 = (struct grouporder *)p2;
+   int result;
+
+   result = compare_structure(g1->ng, g2->ng);
+   return (result != 0) ? result : g1->idx - g2->idx;
+}
+
+/*--------------------------------------------------------------*/
+/* Order the members of each group by their structure, so that	*/
+/* all single devices come first.  Members with the same	*/
+/* structure are left in their original order.			*/
+/*--------------------------------------------------------------*/
+
+static void order_group(struct netgroup *ng)
+{
+   struct grouporder *list;
+   int i;
+
+   if (ng->count == ng->size) return;		/* Devices only */
+   for (i = 0; i < ng->count; i++)
+      if (ng->member[i]->type != DEVICE) order_group(ng->member[i]);
+
+   list = (struct grouporder *)MALLOC(ng->count * sizeof(struct grouporder));
+   for (i = 0; i < ng->count; i++) {
+      list[i].ng = ng->member[i];
+      list[i].idx = i;
+   }
+   qsort(list, ng->count, sizeof(struct grouporder), compare_member);
+   for (i = 0; i < ng->count; i++) ng->member[i] = list[i].ng;
+   FREE(list);
+}
+
+/*--------------------------------------------------------------*/
+/* Link the property records in the order of the network, and	*/
+/* set the tags to match.  "tail" is the last record linked,	*/
+/* and "tag" holds the tag for the next record.			*/
+/*--------------------------------------------------------------*/
+
+struct tagstring {
+   char *str;
+   int len;
+   int size;
+};
+
+static void add_tag(struct tagstring *tag, char c)
+{
+   char *newstr;
+
+   if (tag->len + 1 >= tag->size) {
+      tag->size = 2 * tag->size + 16;
+      newstr = (char *)MALLOC(tag->size);
+      strcpy(newstr, (tag->str) ? tag->str : "");
+      if (tag->str) FREE(tag->str);
+      tag->str = newstr;
+   }
+   tag->str[tag->len++] = c;
+   tag->str[tag->len] = '\0';
+}
+
+static void link_group(struct netgroup *ng, struct objlist **tail,
+		struct tagstring *tag)
+{
+   int i;
+
+   if (ng->type == DEVICE) {
+      SetRecordTag(ng->rec, (tag->len > 0) ? tag->str : "");
+      tag->len = 0;
+      (*tail)->next = ng->rec;
+      *tail = ng->rec;
+      return;
+   }
+   for (i = 0; i < ng->count; i++) {
+      if ((i > 0) && (ng->type == SERIES)) add_tag(tag, '+');
+      if (ng->member[i]->type != DEVICE) add_tag(tag, '(');
+      link_group(ng->member[i], tail, tag);
+      if (ng->member[i]->type != DEVICE) add_tag(tag, ')');
+   }
+}
+
+static void write_network(struct objlist *pre, struct netgroup *ng)
+{
+   struct objlist *tail, *last;
+   struct tagstring tag;
+
+   for (last = pre->next; last && (last->type == PROPERTY); last = last->next);
+   tag.str = NULL;
+   tag.len = tag.size = 0;
+   tail = pre;
+   link_group(ng, &tail, &tag);
+   tail->next = last;
+   if (tag.str) FREE(tag.str);
+}
+
+/*--------------------------------------------------------------*/
+/* Read the network from the property records following "pre",	*/
+/* and put the records in the order set by order_group().  In	*/
+/* this order, all single devices in a group are next to each	*/
+/* other.							*/
+/*--------------------------------------------------------------*/
+
+static struct netgroup *read_network(struct objlist *pre)
+{
+   struct netparse np;
+   struct netgroup *ng;
+   char token;
+
+   np.rec = pre->next;
+   np.tag = GetRecordTag(np.rec);
+   ng = new_group(PARALLEL, NULL);
+   while ((token = next_token(&np)) != (char)0) {
+      if (token == ')') np.tag++;	/* Not expected;  ignore */
+      else add_member(ng, parse_group(&np));
+   }
+   ng = simplify_group(ng);
+   order_group(ng);
+   write_network(pre, ng);
+   return ng;
+}
+
+/*--------------------------------------------------------------*/
+/* Information needed to check the properties of a device in	*/
+/* circuit 1 against a device in circuit 2.			*/
+/*--------------------------------------------------------------*/
+
+struct matchinfo {
+   struct nlist *tc1;
+   struct nlist *tc2;
+   struct Element *E1;
+   struct Element *E2;
+};
+
+/* Structure used by match_members() */
+
+struct run_pair {
+   int left_to_right;		/* Partner of left member, or -1 */
+   int right_to_left;		/* Partner of right member, or -1 */
+   int from_left;		/* Left member that reached right member */
+   int seen;			/* Root search that reached right member */
+   int queue;			/* Search queue (of left members) */
+};
+
+static int match_members(struct netgroup *a, struct netgroup *b,
+		struct matchinfo *mi, int *partner);
+
+/*--------------------------------------------------------------*/
+/* Return TRUE if two networks have the same structure and all	*/
+/* of their devices can be paired such that their properties	*/
+/* match, using the normal property checks			*/
+/* (PropertyCheckMismatch()), including the tolerances.  The	*/
+/* order of members of a group does not matter.			*/
+/*--------------------------------------------------------------*/
+
+static int match_network(struct netgroup *a, struct netgroup *b,
+		struct matchinfo *mi)
+{
+   int count, result;
+
+   if (compare_structure(a, b) != 0) return FALSE;
+   if (a->type != DEVICE) return match_members(a, b, mi, NULL);
+
+   result = 1;
+   PropertyCheckMismatch(a->rec, mi->tc1, mi->E1->object->instance.name,
+		b->rec, mi->tc2, mi->E2->object->instance.name,
+		mi->E1, mi->E2, FALSE, FALSE, &count, &result);
+   return ((count == 0) && (result >= 0)) ? TRUE : FALSE;
+}
+
+/*--------------------------------------------------------------*/
 /*								*/
-/* For each record in circuit 1, search (breadth-first) for an	*/
-/* augmenting path:  If a compatible record in circuit 2 is	*/
+/* match_members:						*/
+/*								*/
+/* Find a one-to-one pairing of the members of group "a"	*/
+/* (circuit 1) with the members of group "b" (circuit 2), which	*/
+/* must have the same number of members.			*/
+/*								*/
+/* For each member in circuit 1, search (breadth-first) for an	*/
+/* augmenting path:  If a compatible member in circuit 2 is	*/
 /* already paired, then its partner may be moved to another	*/
-/* compatible record.  Only the current pairing and the search	*/
+/* compatible member.  Only the current pairing and the search	*/
 /* path are kept, not a matrix of all compatible pairs.  The	*/
-/* record in the same position is tried first, so that runs	*/
+/* member in the same position is tried first, so that groups	*/
 /* already in the same order are paired quickly.  The worst	*/
 /* case takes on the order of n^3 property checks.		*/
 /*								*/
-/* Return TRUE if all records were paired, FALSE otherwise.	*/
-/* The property records are not changed.			*/
+/* Return TRUE if all members were paired, FALSE otherwise.	*/
+/* If "partner" is not NULL, then pair as many as possible and	*/
+/* set partner[i] to the index in "b" of the partner of member	*/
+/* i of "a", or -1 if it has none.  The property records are	*/
+/* not changed.							*/
 /*--------------------------------------------------------------*/
 
-static int match_run(struct objlist *a, struct nlist *ca, struct Element *ea,
-		struct objlist *b, struct nlist *cb, struct Element *eb, int n)
+static int match_members(struct netgroup *a, struct netgroup *b,
+		struct matchinfo *mi, int *partner)
 {
    struct run_pair *p;
-   int i, j, root, head, tail, k, prev, count, result;
+   int i, j, root, head, tail, k, prev, n, found, matched = TRUE;
 
+   n = a->count;
    p = (struct run_pair *)MALLOC(n * sizeof(struct run_pair));
-   for (i = 0; i < n; i++, a = a->next, b = b->next) {
-      p[i].left = a;
-      p[i].right = b;
+   for (i = 0; i < n; i++)
       p[i].left_to_right = p[i].right_to_left = p[i].seen = -1;
-   }
+
    for (root = 0; root < n; root++) {
       p[0].queue = root;
-      for (head = 0, tail = 1; head < tail; head++) {
+      found = -1;
+      for (head = 0, tail = 1; (head < tail) && (found < 0); head++) {
 	 i = p[head].queue;
 
-	 /* Try the record in the same position first */
+	 /* Try the member in the same position first */
 	 for (k = 0, j = i; k < n; k++, j = (j + 1) % n) {
 	    if (p[j].seen == root) continue;
-	    result = 1;
-	    PropertyCheckMismatch(p[i].left, ca, ea->object->instance.name,
-			p[j].right, cb, eb->object->instance.name, ea, eb,
-			FALSE, FALSE, &count, &result);
-	    if ((count != 0) || (result < 0)) continue;
+	    if (!match_network(a->member[i], b->member[j], mi)) continue;
 	    p[j].seen = root;
 	    p[j].from_left = i;
-	    if (p[j].right_to_left < 0) goto augment;
+	    if (p[j].right_to_left < 0) {
+	       found = j;
+	       break;
+	    }
 	    p[tail++].queue = p[j].right_to_left;
 	 }
       }
 
-      /* No augmenting path, so no complete pairing exists */
-      FREE(p);
-      return FALSE;
+      /* If no augmenting path was found, no complete pairing exists */
+      if (found < 0) {
+	 matched = FALSE;
+	 if (partner == NULL) break;
+      }
 
-augment:
       /* Flip the pairings */
-      while (j >= 0) {
+      for (j = found; j >= 0; j = prev) {
 	 i = p[j].from_left;
 	 prev = p[i].left_to_right;
 	 p[i].left_to_right = j;
 	 p[j].right_to_left = i;
-	 j = prev;
       }
    }
+   if (partner != NULL)
+      for (i = 0; i < n; i++) partner[i] = p[i].left_to_right;
    FREE(p);
-   return TRUE;
+   return matched;
+}
+
+/*--------------------------------------------------------------*/
+/* Put the members of network "b" in the same order as those	*/
+/* in network "a" that they match, so that only the devices	*/
+/* that do not match are reported as errors.  Both networks	*/
+/* must have the same structure.				*/
+/*--------------------------------------------------------------*/
+
+static void align_network(struct netgroup *a, struct netgroup *b,
+		struct matchinfo *mi)
+{
+   struct netgroup **list;
+   int *partner;
+   int i, j;
+
+   if (a->type == DEVICE) return;
+
+   partner = (int *)MALLOC(a->count * sizeof(int));
+   list = (struct netgroup **)MALLOC(a->count * sizeof(struct netgroup *));
+   match_members(a, b, mi, partner);
+   for (i = 0; i < a->count; i++) {
+      list[i] = NULL;
+      if (partner[i] >= 0) {
+	 list[i] = b->member[partner[i]];
+	 b->member[partner[i]] = NULL;
+      }
+   }
+
+   /* Pair the rest in order with members that have the same structure */
+
+   for (i = 0; i < a->count; i++) {
+      if (list[i] != NULL) continue;
+      for (j = 0; j < a->count; j++)
+	 if (b->member[j] && !compare_structure(a->member[i], b->member[j]))
+	    break;
+      list[i] = b->member[j];
+      b->member[j] = NULL;
+      align_network(a->member[i], list[i], mi);
+   }
+   FREE(b->member);
+   b->member = list;
+   FREE(partner);
+}
+
+/*--------------------------------------------------------------*/
+/* A run is the set of all single devices in one group.		*/
+/*--------------------------------------------------------------*/
+
+struct netrun {
+   char type;			/* PARALLEL or SERIES */
+   int idx;			/* Position of first property record */
+   int count;			/* Number of devices */
+   int whole;			/* TRUE if there are no other members */
+   int level;			/* Number of groups that contain this one */
+};
+
+/*----------------------------------------------------------------------*/
+/* List all runs of more than one device, in order.  "runs" must have	*/
+/* room for half as many runs as there are devices.			*/
+/*----------------------------------------------------------------------*/
+
+static void find_runs(struct netgroup *ng, int level, int *idx,
+		struct netrun *runs, int *nruns)
+{
+   int i, n;
+
+   if (ng->type == DEVICE) {
+      (*idx)++;
+      return;
+   }
+   for (n = 0; (n < ng->count) && (ng->member[n]->type == DEVICE); n++);
+   if (n > 1) {
+      runs[*nruns].type = ng->type;
+      runs[*nruns].idx = *idx;
+      runs[*nruns].count = n;
+      runs[*nruns].whole = (n == ng->count);
+      runs[*nruns].level = level;
+      (*nruns)++;
+   }
+   for (i = 0; i < ng->count; i++)
+      find_runs(ng->member[i], level + 1, idx, runs, nruns);
+}
+
+static struct netrun *get_runs(struct netgroup *ng, int *nruns)
+{
+   struct netrun *runs;
+   int idx = 0;
+
+   runs = (struct netrun *)MALLOC((ng->size / 2 + 1) * sizeof(struct netrun));
+   *nruns = 0;
+   find_runs(ng, 0, &idx, runs, nruns);
+   return runs;
+}
+
+/*----------------------------------------------------------------------*/
+/* Return the size of the largest run of the given type			*/
+/*----------------------------------------------------------------------*/
+
+static int largest_run(struct netrun *runs, int nruns, char type)
+{
+   int i, max = 1;
+
+   for (i = 0; i < nruns; i++)
+      if ((runs[i].type == type) && (runs[i].count > max)) max = runs[i].count;
+   return max;
+}
+
+/*----------------------------------------------------------------------*/
+/* Sort the property records of a run.  The tags stay in the same	*/
+/* position.  Return the first record of the run.			*/
+/*----------------------------------------------------------------------*/
+
+static struct objlist *sort_run(struct objlist *pre, struct nlist *tc,
+		struct netrun *run)
+{
+   struct objlist *ob, *first;
+   char **tags;
+   int i;
+
+   for (first = pre, i = 0; i < run->idx; i++) first = first->next;
+
+   tags = (char **)MALLOC(run->count * sizeof(char *));
+   for (ob = first->next, i = 0; i < run->count; i++, ob = ob->next) {
+      tags[i] = strsave(GetRecordTag(ob));
+      SetRecordTag(ob, "");
+   }
+   if (run->type == SERIES)
+      series_sort(first, tc, 0, run->count);
+   else
+      parallel_sort(first, tc, 0, run->count);
+
+   for (ob = first->next, i = 0; i < run->count; i++, ob = ob->next) {
+      SetRecordTag(ob, tags[i]);
+      FreeString(tags[i]);
+   }
+   FREE(tags);
+   return first->next;
+}
+
+/*----------------------------------------------------------------------*/
+/* Combine devices that are the same, by adding up the values of "M"	*/
+/* for devices in parallel, or "S" for devices in series.  "oruns" are	*/
+/* the runs in the other circuit.  Return non-zero if anything was	*/
+/* changed.								*/
+/*----------------------------------------------------------------------*/
+
+static int combine_same(struct objlist *pre, struct nlist *tc,
+		struct netrun *runs, int nruns, struct netrun *oruns,
+		int noruns)
+{
+   struct objlist *ob;
+   int i, j, result, changed = 0;
+
+   /* Last one first, because the position of runs after this one changes */
+
+   for (i = nruns - 1; i >= 0; i--) {
+      ob = sort_run(pre, tc, &runs[i]);
+      result = PropertyOptimize(ob, tc, runs[i].count,
+			(runs[i].type == SERIES), FALSE);
+      if (result > 0)
+	 changed += result;
+      else if ((result < 0) && (runs[i].count >
+			largest_run(oruns, noruns, runs[i].type))) {
+
+	 /* Devices were not combined because they would have both	*/
+	 /* M > 1 and S > 1.  Try to get rid of the other one.		*/
+
+	 for (j = 0; j < runs[i].count; j++, ob = ob->next)
+	    changed += PropertyOptimize(ob, tc, 1,
+			(runs[i].type != SERIES), TRUE);
+      }
+   }
+   return changed;
+}
+
+/*----------------------------------------------------------------------*/
+/* Return the value of property "M" or "S" of a property record 	*/
+/*----------------------------------------------------------------------*/
+
+static int get_multiple(struct objlist *ob, char *key)
+{
+   struct valuelist *vl;
+
+   for (vl = ob->instance.props; vl->type != PROP_ENDLIST; vl++) {
+      if ((vl->key == NULL) || !(*matchfunc)(vl->key, key)) continue;
+      if (vl->type == PROP_INTEGER) return vl->value.ival;
+      if (vl->type == PROP_DOUBLE) return (int)(vl->value.dval + 0.5);
+   }
+   return 1;
+}
+
+/*----------------------------------------------------------------------*/
+/* Combine the properties of devices that are not the same, as		*/
+/* specified for each property (e.g., add resistances of devices in	*/
+/* in series).  Do this only for groups at the given level that do not	*/
+/* contain other groups;  the result can then be combined with other	*/
+/* members of the containing group.					*/
+/*									*/
+/* Return non-zero if anything was changed.				*/
+/*----------------------------------------------------------------------*/
+
+static int combine_groups(struct objlist *pre, struct nlist *tc,
+		struct netrun *runs, int nruns, int level)
+{
+   struct objlist *ob, *obn;
+   int i, j, series, changed = 0;
+   char *other;
+
+   for (i = nruns - 1; i >= 0; i--) {
+      if (!runs[i].whole || (runs[i].level != level)) continue;
+      series = (runs[i].type == SERIES);
+      other = (series) ? "M" : "S";
+      ob = sort_run(pre, tc, &runs[i]);
+
+      /* Each entry must be one device, not (for devices in series) a	*/
+      /* number of devices in parallel.					*/
+
+      for (obn = ob, j = 0; j < runs[i].count; j++, obn = obn->next) {
+	 if (get_multiple(obn, other) > 1) {
+	    PropertyOptimize(obn, tc, 1, !series, TRUE);
+	    if (get_multiple(obn, other) > 1) break;
+	    changed++;
+	 }
+      }
+      if (j == runs[i].count)
+	 changed += PropertyOptimize(ob, tc, runs[i].count, series, TRUE);
+   }
+   return changed;
+}
+
+/*----------------------------------------------------------------------*/
+/* Return TRUE if any two devices in the same position in both		*/
+/* networks have a different "M" or "S".				*/
+/*----------------------------------------------------------------------*/
+
+static int multiples_differ(struct objlist *ob1, struct objlist *ob2)
+{
+   for (; ob1 && ob2 && (ob1->type == PROPERTY) && (ob2->type == PROPERTY);
+		ob1 = ob1->next, ob2 = ob2->next) {
+      if (get_multiple(ob1, "M") != get_multiple(ob2, "M")) return TRUE;
+      if (get_multiple(ob1, "S") != get_multiple(ob2, "S")) return TRUE;
+   }
+   return FALSE;
+}
+
+/*----------------------------------------------------------------------*/
+/* Compare the series/parallel networks of two devices, each given by	*/
+/* the property records following "pre1" and "pre2".			*/
+/*									*/
+/* First, find out if all devices can be paired one-to-one. 		*/
+/* If not, then try again after combining devices which are the same.	*/
+/* If the networks have a different structure after all such devices	*/
+/* have been combined, then combine devices that are not the same, as	*/
+/* specified by their properties, one level of the network at a time.	*/
+/*									*/
+/* Return one of the following:						*/
+/*   NETWORK_MATCH:     All devices match.				*/
+/*   NETWORK_MISMATCH:  The networks have a different structure.	*/
+/*   NETWORK_ALIGNED:   The structure is the same.  Properties of	*/
+/*			records in the same position are to be checked.	*/
+/*   NETWORK_COMBINE:   Both are single devices or devices in		*/
+/*			parallel.  Same as above, but "M" may still	*/
+/*			be reduced.					*/
+/*----------------------------------------------------------------------*/
+
+#define NETWORK_MATCH	 0
+#define NETWORK_MISMATCH 1
+#define NETWORK_ALIGNED	 2
+#define NETWORK_COMBINE	 3
+
+static int PropertySortAndCombine(struct objlist *pre1, struct nlist *tp1,
+		struct objlist *pre2, struct nlist *tp2,
+		struct Element *E1, struct Element *E2)
+{
+   struct netgroup *ng1, *ng2;
+   struct netrun *runs1, *runs2;
+   struct matchinfo mi;
+   int nruns1, nruns2, changed, result, level, i;
+   int combine = FALSE;
+
+   mi.tc1 = tp1;
+   mi.tc2 = tp2;
+   mi.E1 = E1;
+   mi.E2 = E2;
+
+   while (1) {
+      ng1 = read_network(pre1);
+      ng2 = read_network(pre2);
+
+      if ((ng1->size == 1) && (ng2->size == 1)) {
+	 result = (combine) ? NETWORK_ALIGNED : NETWORK_COMBINE;
+	 break;
+      }
+      if (match_network(ng1, ng2, &mi)) {
+	 result = NETWORK_MATCH;
+	 break;
+      }
+
+      runs1 = get_runs(ng1, &nruns1);
+      runs2 = get_runs(ng2, &nruns2);
+      changed = combine_same(pre1, tp1, runs1, nruns1, runs2, nruns2);
+      changed += combine_same(pre2, tp2, runs2, nruns2, runs1, nruns1);
+
+      if (changed == 0) {
+	 /* Use the order set by combine_same() */
+	 free_group(ng1);
+	 free_group(ng2);
+	 ng1 = read_network(pre1);
+	 ng2 = read_network(pre2);
+
+	 if (!combine && (ng1->type != SERIES) && (ng2->type != SERIES) &&
+			((ng1->type == DEVICE) || (ng1->count == ng1->size)) &&
+			((ng2->type == DEVICE) || (ng2->count == ng2->size)))
+	    result = NETWORK_COMBINE;
+	 else if (compare_structure(ng1, ng2) == 0) {
+	    align_network(ng1, ng2, &mi);
+	    write_network(pre2, ng2);
+	    result = NETWORK_ALIGNED;
+	 }
+	 else
+	    result = NETWORK_MISMATCH;
+
+	 if ((result == NETWORK_MISMATCH) || ((result == NETWORK_ALIGNED) &&
+			multiples_differ(pre1->next, pre2->next))) {
+
+	    /* Start with the innermost groups, and stop when anything	*/
+	    /* changes, so that no more devices are combined than	*/
+	    /* needed for both networks to have the same structure.	*/
+
+	    combine = TRUE;
+	    level = 0;
+	    for (i = 0; i < nruns1; i++)
+	       if (runs1[i].level > level) level = runs1[i].level;
+	    for (i = 0; i < nruns2; i++)
+	       if (runs2[i].level > level) level = runs2[i].level;
+	    for (; (level >= 0) && (changed == 0); level--) {
+	       changed = combine_groups(pre1, tp1, runs1, nruns1, level);
+	       changed += combine_groups(pre2, tp2, runs2, nruns2, level);
+	    }
+	 }
+      }
+      FREE(runs1);
+      FREE(runs2);
+      if (changed == 0) break;
+      free_group(ng1);
+      free_group(ng2);
+   }
+   free_group(ng1);
+   free_group(ng2);
+   return result;
 }
 
 /*--------------------------------------------------------------*/
@@ -6205,25 +6762,61 @@ augment:
 void DumpNetwork(struct objlist *ob, int cidx)
 {
     struct valuelist *vl;
-    struct objlist *tp;
+    struct objlist *tp, *first;
     int i;
 
     for (tp = ob; tp && (tp->type != PROPERTY); tp = tp->next)
-	if ((tp > ob) && (tp->type == FIRSTPIN))
+	if ((tp != ob) && (tp->type == FIRSTPIN))
 	    return;
 
     if (tp == NULL) return;
 
     Fprintf(stdout, "Circuit %d instance %s network:\n", cidx, ob->instance.name);
 
-    for (; tp && (tp->type == PROPERTY); tp = tp->next) {
+    /* Print the structure of the network, e.g., "M1 || (M2 + M3)" */
+
+    first = tp;
+    if (tp->next && (tp->next->type == PROPERTY)) {
+	char *tag, *name;
+	int depth = 0, start = TRUE;
+
+	Fprintf(stdout, " ");
+	for (; tp && (tp->type == PROPERTY); tp = tp->next) {
+	    for (tag = GetRecordTag(tp); *tag != '\0'; tag++) {
+		if (*tag == '+') {
+		    Fprintf(stdout, " + ");
+		    start = TRUE;
+		}
+		else if (*tag == ')') {
+		    Fprintf(stdout, ")");
+		    depth--;
+		}
+		else if (*tag == '(') {
+		    Fprintf(stdout, (start) ? "(" : " || (");
+		    start = TRUE;
+		    depth++;
+		}
+	    }
+	    name = record_name(tp, ob->instance.name);
+	    Fprintf(stdout, "%s%s", (start) ? "" : " || ", name);
+	    FreeString(name);
+	    start = FALSE;
+	}
+	while (depth-- > 0) Fprintf(stdout, ")");
+	Fprintf(stdout, "\n");
+    }
+
+    for (tp = first; tp && (tp->type == PROPERTY); tp = tp->next) {
+	if (IsRecordNamed(tp)) {
+	    char *name = record_name(tp, ob->instance.name);
+	    Fprintf(stdout, " %s:\n", name);
+	    FreeString(name);
+	    print_merged(cidx, tp, ob->instance.name);
+	}
 	for (i = 0;; i++) {
 	    vl = &(tp->instance.props[i]);
 	    if (vl->type == PROP_ENDLIST) break;
-	    if (!strcmp(vl->key, "_tag")) {
-		Fprintf(stdout, "%s\n", vl->value.string);
-		continue;
-	    }
+	    if (!strcmp(vl->key, "_tag")) continue;	/* Printed above */
 	    Fprintf(stdout, "  %s = ", vl->key); 
 	    switch(vl->type) {
 		case PROP_STRING:
@@ -6297,9 +6890,9 @@ PropertyMatch(struct Element *E1, struct Element *E2,
    struct NodeList *nl1, *nl2;
    int file1, file2;
    int t1type, t2type, run1, run2;
-   int i, mismatches = 0, checked_one;
+   int i, mismatches = 0, checked_one, netresult;
    int rval = 1;
-   char *inst1, *inst2;
+   char *inst1, *inst2, *name;
 #ifdef TCL_NETGEN
    Tcl_Obj *proplist = NULL, *mpair, *mlist;
 #endif
@@ -6402,7 +6995,8 @@ PropertyMatch(struct Element *E1, struct Element *E2,
    /* Both sides should either have no-connects marked, or neither.	*/
    /* Permutable pins need to be handled correctly.			*/
 
-   for (tp1 = ob1, tp2 = ob2, nl1 = E1->nodelist; tp1 && tp2; tp1 = tp1->next, tp2 = tp2->next) {
+   for (tp1 = ob1, tp2 = ob2, nl1 = E1->nodelist; tp1 && tp2;
+		tp1 = tp1->next, tp2 = tp2->next) {
       struct objlist *node1, *node2;
 
       if ((tp1 != ob1) && (tp1->type <= FIRSTPIN)) break;
@@ -6431,7 +7025,8 @@ PropertyMatch(struct Element *E1, struct Element *E2,
 	 /* Find if there is permutable pin node with matching flags */
 	 /* Note that this is not rigorous, and should be better handled. */
 
-	 for (tp2b = ob2, nl2 = E2->nodelist; tp2b; tp2b = tp2b->next, nl2 = nl2->next) {
+	 for (tp2b = ob2, nl2 = E2->nodelist; tp2b;
+			tp2b = tp2b->next, nl2 = nl2->next) {
        	     if ((tp2b != ob2) && (tp2b->type <= FIRSTPIN)) break;
 	     if (tp2b == tp2) continue;
 	     if (tp2b->node < 0) continue;
@@ -6449,6 +7044,7 @@ PropertyMatch(struct Element *E1, struct Element *E2,
        * single node) has non-zero flags.  A non-node entry in the cache
        * implies a node with zero flags.
        */
+
       if (node1->flags != node2->flags) {
 	 if (do_print) {
 	    Fprintf(stdout, "  Parallelized instances disagree on pin connections.\n");
@@ -6469,9 +7065,23 @@ PropertyMatch(struct Element *E1, struct Element *E2,
 
    // Attempt to organize devices by series and parallel combination.
    // If all property records were matched one-to-one, then there is
-   // nothing more to check.
-   if ((t1type == PROPERTY) && (t2type == PROPERTY) &&
-		PropertySortAndCombine(obn1, tc1, obn2, tc2, E1, E2)) {
+   // nothing more to check.  If the networks are different, then there
+   // are no corresponding records to check.
+
+   netresult = NETWORK_COMBINE;
+   if ((t1type == PROPERTY) && (t2type == PROPERTY))
+      netresult = PropertySortAndCombine(obn1, tc1, obn2, tc2, E1, E2);
+
+   if ((netresult == NETWORK_MATCH) || (netresult == NETWORK_MISMATCH)) {
+      if (netresult == NETWORK_MISMATCH) {
+	 if (do_print) {
+	    Fprintf(stdout, "Circuit 1 parallel/series network does not match"
+			" Circuit 2\n");
+	    DumpNetwork(ob1, 1);
+	    DumpNetwork(ob2, 2);
+	 }
+	 mismatches++;
+      }
       *retval = mismatches;
 #ifdef TCL_NETGEN
       return NULL;
@@ -6490,6 +7100,7 @@ PropertyMatch(struct Element *E1, struct Element *E2,
       for (tp2 = ob2; (tp2 != NULL) && tp2->type >= FIRSTPIN; tp2 = tp2->next);
 
    // Find name for printing, removing leading slash if needed.
+
    inst1 = ob1->instance.name;
    if (*inst1 == '/') inst1++;
    inst2 = ob2->instance.name;
@@ -6533,21 +7144,26 @@ PropertyMatch(struct Element *E1, struct Element *E2,
 	 if (vl2->type != PROP_ENDLIST) {
 	    mismatches++;
 	    if (do_print) {
+		name = record_name(tp2, inst2);
 		if (vl2 && vl2->key)
 		    Fprintf(stdout, "Circuit 2 %s instance %s property"
 				" \"%s\" has no match in circuit 1.\n",
-				Circuit2->name, inst2, vl2->key);
+				Circuit2->name, name, vl2->key);
 		else
 		    Fprintf(stdout, "Circuit 2 %s instance %s has no"
 				" property match in circuit 1.\n",
-				Circuit2->name, inst2);
+				Circuit2->name, name);
+		print_merged(2, tp2, inst2);
+		FreeString(name);
 	    }
 #ifdef TCL_NETGEN
 	    if (do_list) {
 	        mpair = PropertyList(NULL, vl2);
 		if (mpair) {
-		   if (!proplist) proplist = NewPropertyList(inst1, inst2);
-		   Tcl_ListObjAppendElement(netgeninterp, proplist, mpair);
+		   mlist = NewPropertyList(tp1, inst1, tp2, inst2);
+		   Tcl_ListObjAppendElement(netgeninterp, mlist, mpair);
+		   if (!proplist) proplist = Tcl_NewListObj(0, NULL);
+		   Tcl_ListObjAppendElement(netgeninterp, proplist, mlist);
 		}
 	    }
 #endif
@@ -6592,21 +7208,26 @@ PropertyMatch(struct Element *E1, struct Element *E2,
 	 if (vl1->type != PROP_ENDLIST) {
 	    mismatches++;
 	    if (do_print) {
+		name = record_name(tp1, inst1);
 		if (vl1 && vl1->key)
 		    Fprintf(stdout, "Circuit 1 %s instance %s property"
 				" \"%s\" has no match in circuit 2.\n",
-				Circuit1->name, inst1, vl1->key);
+				Circuit1->name, name, vl1->key);
 		else
 		    Fprintf(stdout, "Circuit 1 %s instance %s has no"
 				" property match in circuit 2.\n",
-				Circuit1->name, inst1);
+				Circuit1->name, name);
+		print_merged(1, tp1, inst1);
+		FreeString(name);
 	    }
 #ifdef TCL_NETGEN
 	    if (do_list) {
 	        mpair = PropertyList(vl1, NULL);
 		if (mpair) {
-		   if (!proplist) proplist = NewPropertyList(inst1, inst2);
-		   Tcl_ListObjAppendElement(netgeninterp, proplist, mpair);
+		   mlist = NewPropertyList(tp1, inst1, tp2, inst2);
+		   Tcl_ListObjAppendElement(netgeninterp, mlist, mpair);
+		   if (!proplist) proplist = Tcl_NewListObj(0, NULL);
+		   Tcl_ListObjAppendElement(netgeninterp, proplist, mlist);
 		}
 	    }
 #endif
@@ -6616,14 +7237,18 @@ PropertyMatch(struct Element *E1, struct Element *E2,
 	    rval = 0;
       }
       else {
-	 int multmatch, count;
-	 PropertyCheckMismatch(tp1, tc1, inst1, tp2, tc2,
+	 int multmatch = 0, count;
+	 if (netresult == NETWORK_COMBINE)
+	    PropertyCheckMismatch(tp1, tc1, inst1, tp2, tc2,
 			inst2, E1, E2, FALSE, FALSE, &multmatch, NULL);
 	 run1 = run2 = 0;
 	 for (tpc = tp1; tpc && (tpc->type == PROPERTY); tpc = tpc->next) run1++;
 	 for (tpc = tp2; tpc && (tpc->type == PROPERTY); tpc = tpc->next) run2++;
 
-	 if (multmatch == 2) {
+	 if (netresult != NETWORK_COMBINE) {
+	    /* Combining was already done by PropertySortAndCombine() */
+	 }
+	 else if (multmatch == 2) {
 	    /* Final attempt:  Reduce S to 1 on both devices */
 	    PropertyOptimize(tp1, tc1, run1, TRUE, TRUE);
 	    PropertyOptimize(tp2, tc2, run2, TRUE, TRUE);
@@ -6641,8 +7266,10 @@ PropertyMatch(struct Element *E1, struct Element *E2,
 	 mismatches += count;
 #ifdef TCL_NETGEN
 	 if (do_list && (mlist != NULL)) {
-	    if (!proplist) proplist = NewPropertyList(inst1, inst2);
-	    Tcl_ListObjAppendList(netgeninterp, proplist, mlist);
+	    mpair = NewPropertyList(tp1, inst1, tp2, inst2);
+	    Tcl_ListObjAppendList(netgeninterp, mpair, mlist);
+	    if (!proplist) proplist = Tcl_NewListObj(0, NULL);
+	    Tcl_ListObjAppendElement(netgeninterp, proplist, mpair);
 	 }
 #endif
       }
@@ -6733,7 +7360,7 @@ void PrintPropertyResults(int do_list)
        for (EC = ElementClasses; EC != NULL; EC = EC->next) {
  	   eprop = PropertyCheck(EC, 1, 1, &rval);
 	   if (eprop != NULL)
-	      Tcl_ListObjAppendElement(netgeninterp, proplist, eprop);
+	      Tcl_ListObjAppendList(netgeninterp, proplist, eprop);
        }
        Tcl_SetVar2Ex(netgeninterp, "lvs_out", NULL,
 			Tcl_NewStringObj("properties", -1),
@@ -6948,6 +7575,68 @@ int ResolveAutomorphsByPin(int match_nets)
     return(VerifyMatching());
 }
 
+/*--------------------------------------------------------------*/
+/* Return the last pin of an instance, which is followed by its	*/
+/* property records (if any).					*/
+/*--------------------------------------------------------------*/
+
+static struct objlist *last_pin(struct objlist *ob)
+{
+   while (ob->next && (ob->next->type > FIRSTPIN)) ob = ob->next;
+   return ob;
+}
+
+/* Replace the property records of an instance */
+
+static void restore_records(struct objlist *ob, struct objlist *records)
+{
+   struct objlist *nob;
+
+   ob = last_pin(ob);
+   while (ob->next && (ob->next->type == PROPERTY)) {
+      nob = ob->next;
+      ob->next = nob->next;
+      FreeObject(nob);
+   }
+   for (nob = records; nob->next; nob = nob->next);
+   nob->next = ob->next;
+   ob->next = records;
+}
+
+/*--------------------------------------------------------------*/
+/* Find out if the properties of two devices match, where the	*/
+/* devices may not be the ones that correspond to each other.	*/
+/* PropertyMatch() may combine the properties of devices that	*/
+/* were merged in series or parallel, to make them match.  So	*/
+/* if there are any, then put them back afterwards, or else	*/
+/* they may no longer match the correct device.			*/
+/*								*/
+/* Return the result of PropertyMatch().			*/
+/*--------------------------------------------------------------*/
+
+static int TrialPropertyMatch(struct Element *E1, struct Element *E2)
+{
+   struct objlist *rec1, *rec2, *save1 = NULL, *save2 = NULL;
+   int result, merged;
+
+   rec1 = last_pin(E1->object)->next;
+   rec2 = last_pin(E2->object)->next;
+   if (rec1 && (rec1->type != PROPERTY)) rec1 = NULL;
+   if (rec2 && (rec2->type != PROPERTY)) rec2 = NULL;
+   merged = (rec1 && rec1->next && (rec1->next->type == PROPERTY)) ||
+		(rec2 && rec2->next && (rec2->next->type == PROPERTY));
+
+   if (merged) {
+      if (rec1) save1 = CopyObjList(rec1, 0);
+      if (rec2) save2 = CopyObjList(rec2, 0);
+   }
+   PropertyMatch(E1, E2, FALSE, FALSE, &result);
+
+   if (save1) restore_records(E1->object, save1);
+   if (save2) restore_records(E2->object, save2);
+   return result;
+}
+
 /*
  *-------------------------------------------------------------------------
  * ResolveAutomorphsByProperty
@@ -7004,7 +7693,7 @@ int ResolveAutomorphsByProperty()
 		badmatch = FALSE;
 		for (E2 = E1->next; E2 != NULL; E2 = E2->next) {
 		    if (E2->hashval != orighash) continue;
-		    PropertyMatch(E1, E2, FALSE, FALSE, &result);
+		    result = TrialPropertyMatch(E1, E2);
 		    if (result == 0) {
   			if (Debug == TRUE)
 		            Printf("Symmetry group split by property (element %s)\n", E2->object->model.class);

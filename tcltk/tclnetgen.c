@@ -2490,6 +2490,9 @@ _netcmp_summary(ClientData clientData,
 /* Function name: _netcmp_print				*/
 /* Syntax: netgen::print [elements|nodes|queue]		*/
 /*		[legal|illegal]				*/
+/*	netgen::print merged				*/
+/*	    Return the names of merged devices (see	*/
+/*	    MergedDeviceList() in netcmp.c).		*/
 /* Formerly: P						*/
 /* Results:						*/
 /* Side Effects:					*/
@@ -2500,10 +2503,10 @@ _netcmp_print(ClientData clientData,
     Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 {
    static char *options[] = {
-      "nodes", "elements", "queue", NULL
+      "nodes", "elements", "queue", "merged", NULL
    };
    enum OptionIdx {
-      NODE_IDX, ELEM_IDX, QUEUE_IDX
+      NODE_IDX, ELEM_IDX, QUEUE_IDX, MERGED_IDX
    };
 
    /* Note:  The order is such that the type passed to PrintElementClasses()
@@ -2531,7 +2534,7 @@ _netcmp_print(ClientData clientData,
    }
 
    if (objc < 1 || objc > 3) {
-      Tcl_WrongNumArgs(interp, 1, objv, "?nodes|elements|queue? ?legal|illegal?");
+      Tcl_WrongNumArgs(interp, 1, objv, "?nodes|elements|queue|merged? ?legal|illegal?");
       return TCL_ERROR;
    }
    if (objc >= 2) {
@@ -2543,14 +2546,14 @@ _netcmp_print(ClientData clientData,
 	 }
       }
    }
-   if (objc == 3 && index != QUEUE_IDX) {
+   if (objc == 3 && index != QUEUE_IDX && index != MERGED_IDX) {
       if (Tcl_GetIndexFromObj(interp, objv[2], (const char **)classes,
 		"class", 0, &class) != TCL_OK) {
          return TCL_ERROR;
       }
    }
    else if (objc == 3) {
-      Tcl_WrongNumArgs(interp, 1, objv, "queue [no arguments]");
+      Tcl_WrongNumArgs(interp, 1, objv, "queue|merged [no arguments]");
       return TCL_ERROR;
    }
 
@@ -2572,6 +2575,9 @@ _netcmp_print(ClientData clientData,
       }
       Tcl_SetObjResult(interp, lobj);
    }
+
+   if (objc == 2 && index == MERGED_IDX)
+      Tcl_SetObjResult(interp, ListMergedDevices());
 
    disable_interrupt();
 

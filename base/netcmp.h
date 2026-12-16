@@ -16,6 +16,7 @@ extern int right_col_end;
 #ifdef TCL_NETGEN
 #include <tcl.h>
 extern int InterruptPending;
+extern Tcl_Obj *ListMergedDevices(void);
 #endif
 
 /* Exported procedures */
@@ -65,7 +66,6 @@ extern void FormatIllegalNodeClasses();
 extern int ResolveAutomorphsByProperty();
 extern int ResolveAutomorphsByPin(int match_nets);
 extern void SummarizeElementClasses(struct ElementClass *EC);
-extern int remove_group_tags(struct objlist *ob);
 
 
 #ifdef TCL_NETGEN

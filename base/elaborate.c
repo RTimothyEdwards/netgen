@@ -511,7 +511,7 @@ static struct objlist *MakeContext(struct elabcell *ec, struct elabinst *ei,
 
     ctx = GetObject();
     ctx->type = PROPERTY;
-    ctx->name = strsave("properties");
+    ctx->name = strsave(PROP_RECORD_NAME);
     ctx->model.class = strsave(ec->cell->name);
     ctx->instance.props = NewPropValue(nkeys + 1);
     ctx->node = -2;
