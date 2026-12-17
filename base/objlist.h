@@ -158,7 +158,8 @@ struct property {
 /*-------------------------------*/
 
 struct objlist {
-  char *name;		/* unique name for the port/node/pin/property */
+  char *name;		/* unique name for the port/node/pin;  for a	*/
+			/* property record, see PROP_RECORD_NAME below	*/
   int type;		/* -1 for port,  0 for internal node,
 			   else index of the pin on element */
   union {
@@ -176,6 +177,16 @@ struct objlist {
 };
 
 extern struct objlist *LastPlaced; 
+
+/* When devices are merged in series or parallel, the instance that	*/
+/* remains has the property records of all of the merged devices.  The	*/
+/* name of each of those records is then the name of the instance that	*/
+/* it came from, or a list of names separated by PROP_NAME_SEP if	*/
+/* records were combined.  The name of any other property record is	*/
+/* PROP_RECORD_NAME.							*/
+
+#define PROP_RECORD_NAME	"properties"
+#define PROP_NAME_SEP		'\n'
 
 /* Record structure for maintaining lists of cell classes to ignore */
 
@@ -253,6 +264,11 @@ extern void AddInstanceToCurrentCell(struct objlist *ob);
 extern void FreeObject(struct objlist *ob);
 extern void FreeObjectAndHash(struct objlist *ob, struct nlist *ptr);
 extern void FreePorts(char *cellname);
+extern int  IsRecordNamed(struct objlist *ob);
+extern void NameRecords(struct objlist *ob, char *name);
+extern void PrefixRecordNames(struct objlist *ob, char *prefix);
+extern int  CountRecordNames(struct objlist *ob);
+extern int  CountMergedDevices(struct objlist *ob);
 extern struct IgnoreList *ClassIgnore;
 
 extern int NumberOfPorts(char *cellname, int file);

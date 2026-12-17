@@ -1205,8 +1205,88 @@ void FreeObject(struct objlist *ob)
 
 void FreeObjectAndHash(struct objlist *ob, struct nlist *ptr)
 {
-   HashDelete(ob->name, &(ptr->objdict));
+   /* Property records are never in the object hash table */
+   if (ob->type != PROPERTY)
+      HashDelete(ob->name, &(ptr->objdict));
    FreeObject(ob);
+}
+
+/*--------------------------------------------------------------*/
+/* The following routines keep track of the names of devices	*/
+/* that have been merged in series or parallel.  The names are	*/
+/* kept in the property records (see PROP_RECORD_NAME).		*/
+/*--------------------------------------------------------------*/
+
+/* Return TRUE if property record "ob" has a list of instance names */
+
+int IsRecordNamed(struct objlist *ob)
+{
+   return (ob->name != NULL) && strcmp(ob->name, PROP_RECORD_NAME);
+}
+
+/* Give the name of an instance to its property records, starting with	*/
+/* "ob".  Does nothing if they already have names because the instance	*/
+/* was previously merged with another one.				*/
+
+void NameRecords(struct objlist *ob, char *name)
+{
+   if ((ob == NULL) || (ob->type != PROPERTY) || IsRecordNamed(ob)) return;
+
+   for (; ob && (ob->type == PROPERTY); ob = ob->next) {
+      if (ob->name != NULL) FreeString(ob->name);
+      ob->name = strsave(name);
+   }
+}
+
+/* Add a prefix to each of the names of property record "ob" (used when	*/
+/* the cell containing the instance is flattened).			*/
+
+void PrefixRecordNames(struct objlist *ob, char *prefix)
+{
+   char *newname, *sptr, *dptr;
+   int plen = strlen(prefix);
+
+   if (!IsRecordNamed(ob)) return;
+
+   newname = (char *)MALLOC(strlen(ob->name) + plen * CountRecordNames(ob) + 1);
+   strcpy(newname, prefix);
+   dptr = newname + plen;
+   for (sptr = ob->name; *sptr != '\0'; sptr++) {
+      *dptr++ = *sptr;
+      if (*sptr == PROP_NAME_SEP) {
+	 strcpy(dptr, prefix);
+	 dptr += plen;
+      }
+   }
+   *dptr = '\0';
+   FreeString(ob->name);
+   ob->name = newname;
+}
+
+/* Return the number of instance names that property record "ob" has */
+
+int CountRecordNames(struct objlist *ob)
+{
+   char *sptr;
+   int count = 1;
+
+   if (!IsRecordNamed(ob)) return 0;
+   for (sptr = ob->name; *sptr != '\0'; sptr++)
+      if (*sptr == PROP_NAME_SEP) count++;
+   return count;
+}
+
+/* Return the number of devices that were merged into the instance with	*/
+/* first pin "ob", or zero if it was not merged with any other.		*/
+
+int CountMergedDevices(struct objlist *ob)
+{
+   int count = 0;
+
+   for (ob = ob->next; ob && (ob->type > FIRSTPIN); ob = ob->next);
+   for (; ob && (ob->type == PROPERTY); ob = ob->next)
+      count += CountRecordNames(ob);
+   return (count > 1) ? count : 0;
 }
 
 /***************  GENERAL UTILITIES ****************************/

@@ -163,7 +163,16 @@ void flattenCell(char *name, int file)
       prefixlength = strlen(tmpstr);
 #endif
       for (tmp = ChildObjList; tmp != NULL; tmp = tmp->next) {
-	if (tmp->type == PROPERTY) continue;
+	if (tmp->type == PROPERTY) {
+	   /* Names of merged devices, if any */
+#if OLDPREFIX
+	   sprintf(tmpstr, "%s%s", ParentParams->instance.name, SEPARATOR);
+#else
+	   tmpstr[prefixlength] = '\0';
+#endif
+	   PrefixRecordNames(tmp, tmpstr);
+	   continue;
+	}
 	else if (IsGlobal(tmp)) {
 	   /* Keep the name but search for node of same name in parent	*/
 	   /* and replace the node number, if found.			*/
@@ -482,9 +491,16 @@ int flattenInstancesOf(char *name, int fnum, char *instance)
          prefixlength = strlen(tmpstr);
 #endif
          for (tmp = ChildStart; tmp != NULL; tmp = tmp->next) {
-	    if (tmp->type == PROPERTY)
+	    if (tmp->type == PROPERTY) {
+	       /* Names of merged devices, if any */
+#if OLDPREFIX
+	       sprintf(tmpstr, "%s%s", ParentParams->instance.name, SEPARATOR);
+#else
+	       tmpstr[prefixlength] = '\0';
+#endif
+	       PrefixRecordNames(tmp, tmpstr);
 	       continue;
-
+	    }
 	    else if (IsGlobal(tmp)) {
 	       /* Keep the name but search for node of same name in parent	*/
 	       /* and replace the node number, if found.			*/

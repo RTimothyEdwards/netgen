@@ -297,6 +297,39 @@ proc netgen::convert_to_json {filename lvs_final} {
 		     puts $fjson "   \],"
 		  }
 	       }
+	       merged {
+		  # For each circuit, a list of instances that devices were
+		  # merged into, each with the names of the devices, grouped
+		  # by devices that have had their properties combined.
+	          puts $fjson "   \"${key}\": \["
+		  set cstrs {}
+		  foreach cktval $value {
+		     set istrs {}
+		     foreach inst $cktval {
+			set gstrs {}
+			foreach group [lindex $inst 1] {
+			   set nstrs {}
+			   foreach name $group {
+			      set name [string map {"\\" "\\\\"} $name]
+			      lappend nstrs "\"$name\""
+			   }
+			   lappend gstrs "            \[[join $nstrs {, }]\]"
+			}
+			set name [string map {"\\" "\\\\"} [lindex $inst 0]]
+			set istr "        \[\n          \"$name\",\n          \[\n"
+			append istr [join $gstrs ",\n"]
+			append istr "\n          \]\n        \]"
+			lappend istrs $istr
+		     }
+		     lappend cstrs "      \[\n[join $istrs ",\n"]\n      \]"
+		  }
+		  puts $fjson [join $cstrs ",\n"]
+		  if {$kidx == $nkeys} {
+		     puts $fjson "   \]"
+		  } else {
+		     puts $fjson "   \],"
+		  }
+	       }
 	       properties {
 	          puts $fjson "   \"${key}\": \["
 		  set plen [llength $value]
@@ -753,6 +786,10 @@ proc netgen::lvs { name1 name2 {setupfile setup.tcl} {logfile comp.out} args} {
 	    # always force subcells to be flattened.
 	    set doFlatten 0
 	 }
+      }
+      if {$dolist == 1 && [info exists lvs_out] && [lindex $lvs_out 0] == "name"} {
+	 # Add the names of devices merged in series or parallel
+	 lappend lvs_out merged [netgen::print merged]
       }
       if {$doFlatten} {
 	 netgen::log echo on
