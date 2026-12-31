@@ -144,8 +144,8 @@ extern void output_string_print_header(char *ostr, struct nlist *tc1,
 
 
 #ifdef TCL_NETGEN
-extern int EquivalentNode();
-extern int EquivalentElement();
+extern int EquivalentNode(char *name, struct nlist *circuit, struct objlist **retobj);
+extern int EquivalentElement(char *name, struct nlist *circuit, struct objlist **retobj);
 
 extern void enable_interrupt();
 extern void disable_interrupt();
